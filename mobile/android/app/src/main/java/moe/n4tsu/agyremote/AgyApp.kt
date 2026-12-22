@@ -3,6 +3,7 @@ package moe.n4tsu.agyremote
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.androidworkspace.service.ChatLogger
 import com.androidworkspace.service.voice.LiveVoiceRuntimeBridge
 import com.androidworkspace.widget.TodoWidgetSyncManager
 import com.androidworkspace.widget.WidgetSyncManager
@@ -13,9 +14,20 @@ class AgyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Notifications.createChannels(this)
-        WidgetSyncManager.start(this)
-        TodoWidgetSyncManager.start(this)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                ChatLogger.getInstance(this).logError(
+                    "UNCAUGHT_CRASH",
+                    "Uncaught exception on thread ${thread.name}: ${throwable.message}",
+                    throwable
+                )
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+        runCatching { Notifications.createChannels(this) }
+        runCatching { WidgetSyncManager.start(this) }
+        runCatching { TodoWidgetSyncManager.start(this) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++

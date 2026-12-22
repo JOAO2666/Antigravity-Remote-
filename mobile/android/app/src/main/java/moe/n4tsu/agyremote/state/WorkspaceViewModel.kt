@@ -118,7 +118,9 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         val id = runCatching { transport.identity() }.getOrNull()
-        id?.optString("secret_key_hex")?.takeIf { it.isNotEmpty() && it != store.secretKeyHex }?.let { store.secretKeyHex = it }
+        id?.optString("secret_key_hex")?.takeIf { it.isNotEmpty() && it != store.secretKeyHex }?.let {
+            runCatching { store.secretKeyHex = it }
+        }
         clientEndpointId = id?.optString("endpoint_id").orEmpty()
     }
 

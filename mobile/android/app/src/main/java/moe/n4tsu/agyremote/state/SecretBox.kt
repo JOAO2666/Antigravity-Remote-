@@ -52,13 +52,13 @@ class SecretBox(private val context: Context) {
 
     @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        runCatching { ks.getKey(alias, null) as? SecretKey }.getOrNull()?.let { return it }
         val hasStrongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         if (hasStrongBox) {
             try {
                 return generate(strongBox = true)
-            } catch (_: StrongBoxUnavailableException) {
-                // Declared but not usable for this key: fall back to the TEE below.
+            } catch (_: Exception) {
+                // Declared but not usable for this key (e.g. Samsung Knox/StrongBox on Android 13): fall back to TEE below.
             }
         }
         return generate(strongBox = false)

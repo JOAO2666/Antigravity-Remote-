@@ -46,8 +46,9 @@ class InteractiveHighlight(
 
     private val shader =
         if (isRuntimeShaderSupported()) {
-            RuntimeShader(
-                """
+            runCatching {
+                RuntimeShader(
+                    """
 uniform float2 size;
 layout(color) uniform half4 color;
 uniform float radius;
@@ -58,7 +59,8 @@ half4 main(float2 coord) {
     float intensity = smoothstep(radius, radius * 0.5, dist);
     return color * intensity;
 }"""
-            )
+                )
+            }.getOrNull()
         } else {
             null
         }

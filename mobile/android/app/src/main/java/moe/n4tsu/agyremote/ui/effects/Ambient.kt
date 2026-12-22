@@ -422,8 +422,8 @@ fun AmbientBackdrop(
     }
 
     val dark = colors.isDark
-    if (hasAgsl) {
-        val shader = remember { RuntimeShader(AURORA_SRC) }
+    val shader = if (hasAgsl) remember { runCatching { RuntimeShader(AURORA_SRC) }.getOrNull() } else null
+    if (hasAgsl && shader != null) {
         val brush = remember(shader) { ShaderBrush(shader) }
         HalfResCanvas(modifier) {
             frame // read in draw only: invalidates this layer, not the composition
@@ -534,8 +534,8 @@ fun HeaderGlow(strength: Float, modifier: Modifier = Modifier, dim: (() -> Float
 
     if (!visible) { Box(modifier); return }
     val dark = colors.isDark
-    if (hasAgsl) {
-        val shader = remember { RuntimeShader(CROWN_SRC) }
+    val shader = if (hasAgsl) remember { runCatching { RuntimeShader(CROWN_SRC) }.getOrNull() } else null
+    if (hasAgsl && shader != null) {
         val brush = remember(shader) { ShaderBrush(shader) }
         HalfResCanvas(modifier) {
             frame

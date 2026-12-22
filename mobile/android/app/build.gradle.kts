@@ -34,8 +34,8 @@ android {
         applicationId = "moe.n4tsu.agyremote"
         minSdk = 31
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.3.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -114,6 +114,12 @@ val buildRust by tasks.registering(Exec::class) {
     commandLine("bash", "native/build-rust.sh")
 }
 
+configurations.configureEach {
+    // Kotlin 1.8+ merged jdk7/jdk8 into kotlin-stdlib (2.4.21); avoid fetching legacy 1.8.22 stub POMs.
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7")
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
     implementation(composeBom)
@@ -148,6 +154,9 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
+    // Override Glance 1.1.1's legacy transitive work-runtime:2.7.1 / room-runtime:2.2.5
+    // for Android 13-16 compatibility and proper R8 Full Mode consumer keep rules.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303") // real org.json for JVM unit tests
 }

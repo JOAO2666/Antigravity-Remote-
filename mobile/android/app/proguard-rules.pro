@@ -50,9 +50,7 @@
 -keep class com.androidworkspace.runtime.DiagnosticsCollector { *; }
 -keep class com.androidworkspace.runtime.AlpineInstallState { *; }
 
--keep class androidx.compose.** { *; }
 -dontwarn androidx.compose.**
--keepclassmembers class * extends androidx.compose.ui.Modifier { *; }
 
 -keepclassmembers class kotlinx.coroutines.** { *; }
 -dontwarn kotlinx.coroutines.**
@@ -74,14 +72,31 @@
 -dontwarn okio.**
 -keep class androidx.browser.customtabs.** { *; }
 
+# Room & WorkManager (used by Jetpack Glance; R8 Full Mode strips <init>() without explicit member rules)
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
+-keep class androidx.work.WorkerParameters { *; }
+-keep class * implements androidx.startup.Initializer {
+    public <init>();
+}
+
 # General Keep Rules
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 -dontwarn android.webkit.**
--keep public class * extends android.app.Service
--keep public class * extends android.app.Activity
--keep public class * extends android.app.Application
--keep public class * extends android.content.BroadcastReceiver
--keep public class * extends android.content.ContentProvider
+-keep public class * extends android.app.Service { public <init>(); }
+-keep public class * extends android.app.Activity { public <init>(); }
+-keep public class * extends android.app.Application { public <init>(); }
+-keep public class * extends android.content.BroadcastReceiver { public <init>(...); }
+-keep public class * extends android.content.ContentProvider { public <init>(); }
 
 # Dynamic Model Repository & Quota Data Classes
 -keep class com.androidworkspace.runtime.DynamicModelRepository { *; }
