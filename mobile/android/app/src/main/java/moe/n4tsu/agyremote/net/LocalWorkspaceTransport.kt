@@ -1,0 +1,903 @@
+package moe.n4tsu.agyremote.net
+
+import android.content.Context
+import android.os.Build
+import android.util.Base64
+import com.androidworkspace.chat.StreamJsonManager
+import com.androidworkspace.model.ChatMessage
+import com.androidworkspace.model.ChecklistStep
+import com.androidworkspace.model.ToolActionType
+import com.androidworkspace.model.ToolCall
+import com.androidworkspace.runtime.AlpineManager
+import com.androidworkspace.runtime.CodexInstallManager
+import com.androidworkspace.runtime.DynamicModelRepository
+import com.androidworkspace.service.EngineUpdateManager
+import com.androidworkspace.runtime.GlibcSymlinkManager
+import com.androidworkspace.runtime.OpenCodeInstallManager
+import com.androidworkspace.runtime.OpenCodeModelRepository
+import com.androidworkspace.service.AppSettings
+import com.androidworkspace.service.ConversationManager
+import com.androidworkspace.service.EngineType
+import com.androidworkspace.service.WorkspaceManager
+import com.androidworkspace.ui.chat.ActionResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import moe.n4tsu.agyremote.BuildConfig
+import moe.n4tsu.agyremote.state.PairedDevice
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * In-process [P2PTransport] backed directly by the local Android WorkSpace runtime
+ * (Alpine Linux PRoot + Antigravity / Codex / OpenCode CLIs via [StreamJsonManager]).
+ * Allows AGY Remote's exact Liquid Glass UI, sidebar, composer, sheets, and protocol v1
+ * flow to operate locally on-device with zero network hop.
+ */
+class LocalWorkspaceTransport(context: Context) : P2PTransport {
+
+    private val appContext = context.applicationContext
+    private val appSettings by lazy { AppSettings.getInstance(appContext) }
+    private val streamManager by lazy { StreamJsonManager.getInstance(appContext) }
+    private val conversationManager by lazy { ConversationManager(appContext) }
+    private val workspaceManager by lazy { WorkspaceManager(appContext) }
+    private val modelRepo by lazy { DynamicModelRepository.getInstance(appContext) }
+    private val openCodeModelRepo by lazy { OpenCodeModelRepository.getInstance(appContext) }
+    private val alpineManager by lazy { AlpineManager(appContext) }
+    private val glibcManager by lazy { GlibcSymlinkManager(appContext) }
+    private val codexInstallManager by lazy { CodexInstallManager.getInstance(appContext) }
+    private val openCodeInstallManager by lazy { OpenCodeInstallManager.getInstance(appContext) }
+
+    private val activeStreams = ConcurrentHashMap<String, Job>()
+    private val streamCancelled = ConcurrentHashMap.newKeySet<String>()
+    private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var localAuthNeededListener: (() -> Unit)? = null
+
+    @Volatile
+    private var localSetupNeededListener: (() -> Unit)? = null
+
+    fun setListeners(onSetupNeeded: () -> Unit, onAuthNeeded: () -> Unit) {
+        localSetupNeededListener = onSetupNeeded
+        localAuthNeededListener = onAuthNeeded
+    }
+
+    fun isAnyEngineInstalled(): Boolean = runCatching {
+        glibcManager.isEngineInstalled() ||
+            codexInstallManager.isInstalled() ||
+            openCodeInstallManager.isInstalled()
+    }.getOrDefault(false)
+
+    fun isActiveEngineReady(): Boolean = runCatching {
+        val alpineOk = alpineManager.isInstalled()
+        val engineOk = when (appSettings.selectedEngine.value) {
+            EngineType.AGY -> glibcManager.isEngineInstalled()
+            EngineType.CODEX -> codexInstallManager.isInstalled()
+            EngineType.OPENCODE -> openCodeInstallManager.isInstalled()
+        }
+        alpineOk && engineOk
+    }.getOrDefault(false)
+
+    override fun identity(): JSONObject = JSONObject()
+    override fun parseTicket(raw: String): JSONObject = JSONObject().put("ok", false)
+    override fun setRelayAllowed(allowed: Boolean) {}
+
+    override fun request(
+        ticket: String,
+        method: String,
+        params: JSONObject,
+        timeoutMs: Int,
+    ): JSONObject = runBlocking(Dispatchers.IO) {
+        runCatching {
+            val out = JSONObject().put("ok", true)
+            when (method) {
+                "connector.info" -> buildInfo().let { info ->
+                    info.keys().forEach { out.put(it, info.get(it)) }
+                }
+                "chats.list" -> out.put("chats", buildChatsList())
+                "chat.open" -> {
+                    val chatId = params.optString("chatId")
+                    buildOpenChat(chatId).let { chat ->
+                        chat.keys().forEach { out.put(it, chat.get(it)) }
+                    }
+                }
+                "chat.set_folder" -> {
+                    val folder = params.optString("folder").trim()
+                    if (folder.isNotEmpty()) {
+                        appSettings.setActiveWorkspace(folder)
+                    }
+                }
+                "chat.set_option" -> {
+                    val option = params.optString("option")
+                    val value = params.optString("value")
+                    applyOption(option, value)
+                    out.put("options", currentOptionsJson())
+                }
+                "turn.stop" -> {
+                    streamManager.stopSession()
+                }
+                "approval.answer" -> {
+                    val choice = params.optString("choice")
+                    val reply = if (choice.startsWith("deny", ignoreCase = true)) "n" else "y"
+                    streamManager.sendInteractiveResponse(reply)
+                }
+                "question.answer" -> {
+                    val skip = params.optBoolean("skip", false)
+                    val answers = params.optJSONObject("answers")
+                    val text = if (skip || answers == null) "" else answers.toString()
+                    streamManager.sendInteractiveResponse(text)
+                }
+                "files.search" -> {
+                    out.put("files", searchFiles(params.optString("folder"), params.optString("query")))
+                }
+                "files.read" -> {
+                    val read = readFile(params.optString("path"))
+                    if (read == null) return@runBlocking fail("not_found", "File not found or unreadable")
+                    read.keys().forEach { out.put(it, read.get(it)) }
+                }
+                "limits.get" -> {
+                    val force = params.optBoolean("refresh", false)
+                    if (force && glibcManager.isEngineInstalled()) {
+                        runCatching {
+                            withTimeoutOrNull(timeoutMs.toLong().coerceAtMost(25_000L)) {
+                                modelRepo.refreshQuotaOnly(forceRefresh = true)
+                            }
+                        }
+                    }
+                    buildLimits().let { l -> l.keys().forEach { out.put(it, l.get(it)) } }
+                }
+                "notifications.register", "notifications.unregister" -> {
+                    // Local mode does not use remote FCM push relay.
+                }
+                else -> return@runBlocking fail("bad_request", "Unknown local method: $method")
+            }
+            out
+        }.getOrElse { e ->
+            fail("internal", e.message ?: "Local runtime error")
+        }
+    }
+
+    override fun stream(
+        ticket: String,
+        requestId: String,
+        method: String,
+        params: JSONObject,
+        onEvent: (JSONObject) -> Unit,
+    ): Int {
+        if (method != "turn.start") {
+            onEvent(JSONObject().put("event", "turn.failed").put("error", JSONObject().put("code", "bad_request").put("message", "Unsupported stream: $method")))
+            return 1
+        }
+        streamCancelled.remove(requestId)
+
+        if (!isActiveEngineReady()) {
+            onEvent(
+                JSONObject()
+                    .put("event", "turn.failed")
+                    .put(
+                        "error",
+                        JSONObject()
+                            .put("code", "local_setup_required")
+                            .put("message", "Local runtime is not installed yet. Open Local Setup to finish installation.")
+                    )
+            )
+            localSetupNeededListener?.invoke()
+            return 1
+        }
+
+        val requestedChatId = params.optString("chatId").takeIf { it.isNotEmpty() && it != "null" }
+        val requestedFolder = params.optString("folder").takeIf { it.isNotEmpty() && it != "null" }
+        val rawText = params.optString("text")
+        val attachments = params.optJSONArray("attachments") ?: JSONArray()
+        val opts = params.optJSONObject("options")
+
+        opts?.let {
+            it.optString("model").takeIf { v -> v.isNotEmpty() && v != "null" }?.let { m -> applyOption("model", m) }
+            it.optString("effort").takeIf { v -> v.isNotEmpty() && v != "null" }?.let { e -> applyOption("effort", e) }
+            it.optString("mode").takeIf { v -> v.isNotEmpty() && v != "null" }?.let { md -> applyOption("mode", md) }
+        }
+
+        if (!requestedFolder.isNullOrBlank()) {
+            appSettings.setActiveWorkspace(requestedFolder)
+        }
+
+        val prompt = buildPromptWithAttachments(rawText, attachments)
+        val startedAtMs = System.currentTimeMillis()
+        var observerJob: Job? = null
+
+        return try {
+            onEvent(
+                JSONObject()
+                    .put("event", "transport.connected")
+                    .put("_p2p", JSONObject().put("rtt_ms", 0).put("transport", "local"))
+            )
+
+            runBlocking(Dispatchers.IO) {
+                if (requestedChatId != null && streamManager.conversationId.value != requestedChatId) {
+                    streamManager.switchConversation(requestedChatId)
+                } else if (requestedChatId == null && streamManager.conversationId.value != null) {
+                    streamManager.resetConversationSession()
+                }
+
+                val existingIds = streamManager.messages.value.map { it.id }.toHashSet()
+                var sentChatId = requestedChatId ?: streamManager.conversationId.value
+                var emittedChatEvent = false
+                var emittedTextLen = 0
+                var emittedThinkLen = 0
+                val emittedSteps = HashMap<String, String>()
+                var lastPlanJson = ""
+                var lastContextUsed = -1L
+                var sawGenerating = false
+                var emittedAuthAlert = false
+
+                fun emitChatIfKnown() {
+                    if (emittedChatEvent) return
+                    val cid = streamManager.conversationId.value ?: sentChatId ?: return
+                    if (cid.isNotBlank()) {
+                        sentChatId = cid
+                        emittedChatEvent = true
+                        onEvent(
+                            JSONObject()
+                                .put("event", "turn.chat")
+                                .put("chatId", cid)
+                                .put("folder", appSettings.activeWorkspace.value)
+                        )
+                    }
+                }
+
+                // Emit existing chat ID immediately if continuing a chat.
+                emitChatIfKnown()
+
+                // Launch prompt send.
+                val sendResult = streamManager.sendUserPrompt(prompt)
+                if (sendResult.isFailure) {
+                    val err = sendResult.exceptionOrNull()?.message ?: "Failed to start local turn"
+                    onEvent(
+                        JSONObject()
+                            .put("event", "turn.failed")
+                            .put("error", JSONObject().put("code", "local_error").put("message", err))
+                    )
+                    return@runBlocking 1
+                }
+
+                // Wait briefly for initial chat ID / generation start.
+                val job = streamScope.launch {
+                    while (!streamCancelled.contains(requestId)) {
+                        emitChatIfKnown()
+
+                        // Surface local auth requests to UI cleanly.
+                        val authEv = streamManager.authEvent.value
+                        if (authEv != null && !emittedAuthAlert) {
+                            emittedAuthAlert = true
+                            localAuthNeededListener?.invoke()
+                            onEvent(
+                                JSONObject()
+                                    .put("event", "turn.notice")
+                                    .put("code", "auth_required")
+                                    .put("message", "Sign in required for local CLI")
+                            )
+                        }
+
+                        // Emit plan checklist updates.
+                        val steps = streamManager.liveSteps.value
+                        if (steps.isNotEmpty()) {
+                            val planArr = checklistToPlanJson(steps)
+                            val s = planArr.toString()
+                            if (s != lastPlanJson) {
+                                lastPlanJson = s
+                                onEvent(JSONObject().put("event", "turn.plan").put("plan", planArr))
+                            }
+                        }
+
+                        // Emit context / token updates.
+                        val usage = streamManager.sessionTokenUsage.value
+                        if (usage.totalTokens > 0 && usage.totalTokens.toLong() != lastContextUsed) {
+                            lastContextUsed = usage.totalTokens.toLong()
+                            onEvent(
+                                JSONObject()
+                                    .put("event", "turn.context")
+                                    .put("used", lastContextUsed)
+                                    .put("size", 1_048_576L)
+                            )
+                        }
+
+                        // Emit new agent / tool deltas.
+                        val newMsgs = streamManager.messages.value.filter { it.id !in existingIds }
+                        for (m in newMsgs) {
+                            when (m) {
+                                is ChatMessage.Tool -> {
+                                    val stepObj = toolCallToStepJson(m.toolCall)
+                                    val key = stepObj.optString("id")
+                                    val sig = stepObj.toString()
+                                    if (emittedSteps[key] != sig) {
+                                        emittedSteps[key] = sig
+                                        onEvent(JSONObject().put("event", "turn.step").put("step", stepObj))
+                                    }
+                                }
+                                is ChatMessage.Agent -> {
+                                    val think = m.thinking.orEmpty()
+                                    if (think.length > emittedThinkLen) {
+                                        val delta = think.substring(emittedThinkLen)
+                                        emittedThinkLen = think.length
+                                        onEvent(JSONObject().put("event", "turn.thinking").put("text", delta))
+                                    }
+                                    if (m.content.length > emittedTextLen) {
+                                        val delta = m.content.substring(emittedTextLen)
+                                        emittedTextLen = m.content.length
+                                        onEvent(JSONObject().put("event", "turn.text").put("text", delta))
+                                    }
+                                }
+                                is ChatMessage.SystemNotice -> {
+                                    if (m.isError) {
+                                        onEvent(
+                                            JSONObject()
+                                                .put("event", "turn.notice")
+                                                .put("code", "notice")
+                                                .put("message", m.message)
+                                        )
+                                    }
+                                }
+                                else -> Unit
+                            }
+                        }
+
+                        val generating = streamManager.isGenerating.value
+                        if (generating) sawGenerating = true
+                        val elapsed = System.currentTimeMillis() - startedAtMs
+                        if ((sawGenerating && !generating) || (!sawGenerating && elapsed > 4_000L && newMsgs.any { it is ChatMessage.Agent && !it.isStreaming })) {
+                            break
+                        }
+                        if (streamManager.engineError.value != null && !generating && elapsed > 1_500L) {
+                            break
+                        }
+                        delay(80L)
+                    }
+                }
+                observerJob = job
+                activeStreams[requestId] = job
+                job.join()
+
+                emitChatIfKnown()
+                if (!emittedChatEvent) {
+                    val fallbackId = sentChatId ?: "local-${System.currentTimeMillis()}"
+                    onEvent(
+                        JSONObject()
+                            .put("event", "turn.chat")
+                            .put("chatId", fallbackId)
+                            .put("folder", appSettings.activeWorkspace.value)
+                    )
+                }
+
+                if (streamCancelled.remove(requestId)) {
+                    onEvent(JSONObject().put("event", "turn.stopped"))
+                } else {
+                    val engineErr = streamManager.engineError.value
+                    if (!engineErr.isNullOrBlank() && emittedTextLen == 0) {
+                        onEvent(
+                            JSONObject()
+                                .put("event", "turn.failed")
+                                .put("error", JSONObject().put("code", "local_error").put("message", engineErr))
+                        )
+                    } else {
+                        val secs = (System.currentTimeMillis() - startedAtMs) / 1000.0
+                        onEvent(JSONObject().put("event", "turn.finished").put("seconds", secs))
+                    }
+                }
+                0
+            }
+        } catch (e: Exception) {
+            onEvent(
+                JSONObject()
+                    .put("event", "turn.failed")
+                    .put("error", JSONObject().put("code", "local_error").put("message", e.message ?: "Local stream error"))
+            )
+            1
+        } finally {
+            observerJob?.cancel()
+            activeStreams.remove(requestId)
+            streamCancelled.remove(requestId)
+        }
+    }
+
+    override fun cancel(requestId: String) {
+        streamCancelled.add(requestId)
+        activeStreams.remove(requestId)?.cancel()
+    }
+
+    override fun close() {
+        streamScope.cancel()
+    }
+
+    private suspend fun buildInfo(): JSONObject {
+        val engine = appSettings.selectedEngine.value
+        val folders = runCatching { workspaceManager.listWorkspaces() }.getOrDefault(emptyList())
+        val folderArr = JSONArray()
+        for (f in folders) {
+            folderArr.put(
+                JSONObject()
+                    .put("path", f.path)
+                    .put("name", f.name)
+                    .put("kind", detectFolderKind(File(f.path)))
+            )
+        }
+        if (folderArr.length() == 0) {
+            val active = appSettings.activeWorkspace.value
+            folderArr.put(
+                JSONObject()
+                    .put("path", active)
+                    .put("name", File(active).name.ifBlank { "home" })
+                    .put("kind", JSONObject.NULL)
+            )
+        }
+
+        val modelsArr = buildModelsJson(engine)
+        val modesArr = JSONArray(
+            listOf(
+                Triple("default", "Default", "Ask before edits and commands."),
+                Triple("accept_edits", "Accept edits", "Approve file edits without asking."),
+                Triple("auto", "Auto", "Approve edits and safe commands automatically."),
+                Triple("plan", "Plan", "Plan carefully before executing changes."),
+                Triple("turbo", "Turbo", "Allows every request without asking."),
+            ).map { (id, name, desc) ->
+                JSONObject()
+                    .put("id", id)
+                    .put("name", name)
+                    .put("description", desc)
+                    .put("bypassesPermissions", id == "turbo")
+            }
+        )
+
+        val cmds = listOf(
+            "help" to "Show available commands",
+            "diff" to "Open Git Diff Viewer",
+            "search" to "Search code across workspace",
+            "artifacts" to "Open generated artifacts",
+            "swarm" to "Open multi-agent swarm overview",
+            "voice" to "Launch hands-free Live Voice mode",
+            "terminal" to "Open Alpine Linux terminal",
+            "todo" to "Open built-in To-Do list",
+            "logs" to "View session debug logs",
+            "btw" to "Ask a quick side question",
+            "effort" to "Switch reasoning effort level",
+            "usage" to "Show quota and token usage",
+            "compact" to "Compact conversation context",
+            "init" to "Create AGENTS.md for workspace",
+        )
+        val cmdArr = JSONArray(cmds.map { (n, d) -> JSONObject().put("name", n).put("description", d) })
+
+        val engineVersion = when (engine) {
+            EngineType.AGY -> appSettings.cachedEngineVersion.value.ifBlank { EngineUpdateManager.CURRENT_ENGINE_VERSION }
+            EngineType.CODEX -> codexInstallManager.getInstalledVersion() ?: "not-installed"
+            EngineType.OPENCODE -> openCodeInstallManager.getInstalledVersion() ?: "not-installed"
+        }
+
+        return JSONObject()
+            .put("protocol", 1)
+            .put(
+                "computer",
+                JSONObject()
+                    .put("name", "This Device (Local)")
+                    .put("model", HARDWARE_MODEL)
+                    .put("os", "Android ${Build.VERSION.RELEASE} • ${engine.displayName}")
+            )
+            .put("agy", JSONObject().put("name", engine.displayName).put("version", engineVersion))
+            .put(
+                "connector",
+                JSONObject()
+                    .put("version", BuildConfig.VERSION_NAME)
+                    .put("minAppVersion", "1.0")
+                    .put("autoUpdate", false)
+            )
+            .put("folders", folderArr)
+            .put("models", modelsArr)
+            .put("modes", modesArr)
+            .put("defaults", currentOptionsJson())
+            .put("commands", cmdArr)
+            .put("_p2p", JSONObject().put("rtt_ms", 0).put("transport", "local"))
+    }
+
+    private fun buildModelsJson(engine: EngineType): JSONArray {
+        val efforts = JSONArray(
+            listOf("low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "XHigh")
+                .map { (id, name) -> JSONObject().put("id", id).put("name", name) }
+        )
+        val arr = JSONArray()
+        when (engine) {
+            EngineType.AGY -> {
+                val list = modelRepo.availableModels.value.ifEmpty { DynamicModelRepository.STATIC_FALLBACK_MODELS }
+                for (m in list) {
+                    arr.put(
+                        JSONObject()
+                            .put("id", m.id)
+                            .put("name", m.displayName)
+                            .put("efforts", efforts)
+                    )
+                }
+            }
+            EngineType.OPENCODE -> {
+                val list = openCodeModelRepo.models.value
+                if (list.isNotEmpty()) {
+                    for (m in list.take(80)) {
+                        arr.put(
+                            JSONObject()
+                                .put("id", m.id)
+                                .put("name", if (m.isFree) "${m.displayName} (Free)" else m.displayName)
+                                .put("efforts", JSONArray())
+                        )
+                    }
+                } else {
+                    arr.put(JSONObject().put("id", "opencode/default").put("name", "OpenCode Default").put("efforts", JSONArray()))
+                }
+            }
+            EngineType.CODEX -> {
+                val codexModels = listOf(
+                    "gpt-5-codex" to "GPT-5 Codex",
+                    "o3" to "o3",
+                    "o4-mini" to "o4-mini",
+                    "gpt-4.1" to "GPT-4.1",
+                )
+                for ((id, name) in codexModels) {
+                    arr.put(JSONObject().put("id", id).put("name", name).put("efforts", efforts))
+                }
+            }
+        }
+        return arr
+    }
+
+    private fun currentOptionsJson(): JSONObject {
+        val engine = appSettings.selectedEngine.value
+        val model = appSettings.modelForEngine(engine).ifBlank { AppSettings.DEFAULT_MODEL }
+        val mode = when (appSettings.executionMode.value.lowercase()) {
+            "plan" -> "plan"
+            "accept_edits", "acceptedits", "accept-edits" -> "accept_edits"
+            "auto" -> "auto"
+            "turbo", "yolo", "bypass" -> "turbo"
+            else -> "default"
+        }
+        return JSONObject()
+            .put("model", model)
+            .put("effort", appSettings.reasoningEffort.value)
+            .put("mode", mode)
+    }
+
+    private fun applyOption(option: String, value: String) {
+        when (option) {
+            "model" -> when (appSettings.selectedEngine.value) {
+                EngineType.AGY -> appSettings.setModel(value)
+                EngineType.OPENCODE -> appSettings.setOpenCodeModel(value)
+                EngineType.CODEX -> appSettings.setCodexModel(value)
+            }
+            "effort" -> appSettings.setReasoningEffort(value)
+            "mode" -> {
+                appSettings.setExecutionMode(value)
+                when (value.lowercase()) {
+                    "turbo" -> appSettings.setPermissionMode("allow")
+                    "auto", "accept_edits", "accept-edits" -> appSettings.setPermissionMode("allow-edits")
+                    else -> appSettings.setPermissionMode("ask")
+                }
+            }
+        }
+    }
+
+    private suspend fun buildChatsList(): JSONArray {
+        val arr = JSONArray()
+        val items = runCatching { conversationManager.getConversations() }.getOrDefault(emptyList())
+        val activeId = streamManager.conversationId.value
+        val activeGenerating = streamManager.isGenerating.value
+        val folder = appSettings.activeWorkspace.value
+
+        for (c in items) {
+            val state = if (c.id == activeId && activeGenerating) "running" else "idle"
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("title", c.title.ifBlank { c.firstUserPrompt.take(48).ifBlank { "New chat" } })
+                    .put("folder", folder)
+                    .put("updated", Instant.ofEpochMilli(c.lastModified).toString())
+                    .put("state", state)
+                    .put("revision", c.turnCount.toString())
+            )
+        }
+        return arr
+    }
+
+    private suspend fun buildOpenChat(chatId: String): JSONObject {
+        val isActive = chatId == streamManager.conversationId.value
+        val chatMessages = if (isActive && streamManager.messages.value.isNotEmpty()) {
+            streamManager.messages.value
+        } else {
+            runCatching { conversationManager.loadConversationMessages(chatId) }.getOrDefault(emptyList())
+        }
+        val wireMessages = convertMessagesToWire(chatMessages, isActive && streamManager.isGenerating.value)
+        val used = streamManager.sessionTokenUsage.value.totalTokens.toLong()
+        return JSONObject()
+            .put("chatId", chatId)
+            .put("state", if (isActive && streamManager.isGenerating.value) "running" else "idle")
+            .put("readable", true)
+            .put("context", if (used > 0) JSONObject().put("used", used).put("size", 1_048_576L) else JSONObject.NULL)
+            .put("options", currentOptionsJson())
+            .put("messages", wireMessages)
+    }
+
+    private fun convertMessagesToWire(list: List<ChatMessage>, isLive: Boolean): JSONArray {
+        val arr = JSONArray()
+        var currentAgent: JSONObject? = null
+        var currentSteps = JSONArray()
+
+        fun flushAgent() {
+            currentAgent?.let { ag ->
+                ag.put("steps", currentSteps)
+                arr.put(ag)
+            }
+            currentAgent = null
+            currentSteps = JSONArray()
+        }
+
+        for (m in list) {
+            when (m) {
+                is ChatMessage.User -> {
+                    flushAgent()
+                    arr.put(
+                        JSONObject()
+                            .put("id", m.id)
+                            .put("from", "user")
+                            .put("text", m.content)
+                    )
+                }
+                is ChatMessage.Tool -> {
+                    if (currentAgent == null) {
+                        currentAgent = JSONObject()
+                            .put("id", "ag-${m.id}")
+                            .put("from", "agent")
+                            .put("text", "")
+                            .put("live", isLive && m.toolCall.isExecuting)
+                    }
+                    currentSteps.put(toolCallToStepJson(m.toolCall))
+                }
+                is ChatMessage.Agent -> {
+                    val ag = currentAgent ?: JSONObject()
+                        .put("id", m.id)
+                        .put("from", "agent")
+                        .put("text", "")
+                    ag.put("id", m.id)
+                    val prev = ag.optString("text")
+                    ag.put("text", if (prev.isEmpty()) m.content else "$prev\n\n${m.content}")
+                    if (!m.thinking.isNullOrBlank()) ag.put("thinking", m.thinking)
+                    if (m.durationSeconds > 0.0) ag.put("seconds", m.durationSeconds)
+                    ag.put("live", m.isStreaming)
+                    currentAgent = ag
+                }
+                is ChatMessage.SystemNotice -> {
+                    flushAgent()
+                    arr.put(
+                        JSONObject()
+                            .put("id", m.id)
+                            .put("from", "agent")
+                            .put("text", if (m.isError) "⚠️ ${m.message}" else m.message)
+                            .put("live", false)
+                    )
+                }
+                is ChatMessage.Btw -> {
+                    flushAgent()
+                    arr.put(
+                        JSONObject()
+                            .put("id", "${m.id}-q")
+                            .put("from", "user")
+                            .put("text", "/btw ${m.question}")
+                    )
+                    arr.put(
+                        JSONObject()
+                            .put("id", "${m.id}-a")
+                            .put("from", "agent")
+                            .put("text", m.answer)
+                            .put("live", m.isLoading)
+                    )
+                }
+            }
+        }
+        flushAgent()
+        return arr
+    }
+
+    private fun toolCallToStepJson(tc: ToolCall): JSONObject {
+        val resolved = ActionResolver.resolve(tc)
+        val kind = when (resolved.type) {
+            ToolActionType.READ -> "read"
+            ToolActionType.EDIT, ToolActionType.WRITE -> "edit"
+            ToolActionType.COMMAND -> "run"
+            ToolActionType.SEARCH -> "search"
+            ToolActionType.SUBAGENT -> "think"
+            ToolActionType.GENERIC -> "other"
+        }
+        val status = when {
+            tc.isError -> "failed"
+            tc.isExecuting -> "running"
+            else -> "done"
+        }
+        val detail = buildString {
+            if (tc.parametersJson.isNotBlank()) {
+                append(tc.parametersJson)
+            }
+            if (tc.output.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append(tc.output.take(4000))
+            }
+        }.ifBlank { null }
+        return JSONObject()
+            .put("id", tc.id)
+            .put("kind", kind)
+            .put("title", resolved.headline)
+            .put("status", status)
+            .put("detail", detail ?: JSONObject.NULL)
+    }
+
+    private fun checklistToPlanJson(steps: List<ChecklistStep>): JSONArray {
+        return JSONArray(
+            steps.map { s ->
+                val status = when (s.status.lowercase()) {
+                    "done", "completed" -> "done"
+                    "in_progress", "active" -> "active"
+                    else -> "pending"
+                }
+                JSONObject().put("text", s.title).put("status", status)
+            }
+        )
+    }
+
+    private suspend fun searchFiles(folder: String, query: String): JSONArray {
+        val dir = File(folder.ifBlank { appSettings.activeWorkspace.value })
+        if (!dir.exists() || !dir.isDirectory) return JSONArray()
+        val showHidden = appSettings.workspaceShowHiddenFiles.value
+        val trimmed = query.trim()
+        if (trimmed.isNotEmpty()) {
+            val results = runCatching {
+                workspaceManager.searchFilesRecursive(
+                    rootPath = dir.absolutePath,
+                    workspacePath = dir.absolutePath,
+                    query = trimmed,
+                    showHidden = showHidden,
+                    maxResults = 200,
+                )
+            }.getOrDefault(emptyList())
+            return JSONArray(
+                results.take(200).map { r ->
+                    JSONObject()
+                        .put("path", r.relativePath)
+                        .put("size", r.item.sizeBytes)
+                }
+            )
+        }
+        val skipped = setOf(".git", "node_modules", "build", ".gradle", ".idea", "__pycache__")
+        val hits = ArrayList<JSONObject>(200)
+        val rootPath = dir.toPath()
+        dir.walkTopDown()
+            .onEnter { f ->
+                val n = f.name
+                f == dir || (n !in skipped && (showHidden || !n.startsWith(".")))
+            }
+            .filter { it.isFile && (showHidden || !it.name.startsWith(".")) }
+            .take(200)
+            .forEach { f ->
+                val rel = runCatching { rootPath.relativize(f.toPath()).toString() }.getOrDefault(f.name)
+                hits.add(JSONObject().put("path", rel).put("size", f.length()))
+            }
+        return JSONArray(hits)
+    }
+
+    private suspend fun readFile(rawPath: String): JSONObject? {
+        val clean = rawPath.removePrefix("file://").substringBefore('#')
+        if (clean.isBlank()) return null
+        val file = if (clean.startsWith("/")) File(clean) else File(appSettings.activeWorkspace.value, clean)
+        if (!file.exists() || !file.isFile) return null
+        val content = workspaceManager.readFileContentStructured(
+            filePath = file.absolutePath,
+            workspacePath = appSettings.activeWorkspace.value,
+        )
+        if (content.isBinary || content.error != null) return null
+        return JSONObject()
+            .put("path", file.absolutePath)
+            .put("name", file.name)
+            .put("text", content.content)
+            .put("truncated", content.isTruncated)
+    }
+
+    private fun buildLimits(): JSONObject {
+        val q = modelRepo.quotaInfo.value
+        val arr = JSONArray()
+        for (g in q.groups) {
+            for ((idx, w) in g.windows.withIndex()) {
+                val windowName = when {
+                    w.windowName.contains("5h", true) || w.label.contains("5h", true) -> "five_hours"
+                    w.windowName.contains("week", true) || w.label.contains("week", true) -> "week"
+                    else -> "other"
+                }
+                arr.put(
+                    JSONObject()
+                        .put("id", "${g.groupName}-$windowName-$idx")
+                        .put("group", g.groupName)
+                        .put("window", windowName)
+                        .put("label", w.label.ifBlank { w.windowName })
+                        .put("remaining", w.remainingPercent.toDouble())
+                        .put("resets", if (w.resetsAtEpochMs > 0L) Instant.ofEpochMilli(w.resetsAtEpochMs).toString() else JSONObject.NULL)
+                )
+            }
+        }
+        return JSONObject()
+            .put("fetched", Instant.ofEpochMilli(if (q.lastRefreshedMs > 0L) q.lastRefreshedMs else System.currentTimeMillis()).toString())
+            .put("limits", arr)
+            .put("credits", JSONObject.NULL)
+    }
+
+    private fun buildPromptWithAttachments(text: String, attachments: JSONArray): String {
+        val sb = StringBuilder()
+        if (text.isNotBlank()) sb.append(text)
+        val cacheDir = File(appContext.cacheDir, "local_attachments").apply { mkdirs() }
+        for (i in 0 until attachments.length()) {
+            val a = attachments.optJSONObject(i) ?: continue
+            val kind = a.optString("kind")
+            if (kind == "image") {
+                val name = a.optString("name").ifBlank { "image_${UUID.randomUUID()}.png" }
+                val data = a.optString("data")
+                if (data.isNotBlank()) {
+                    runCatching {
+                        val bytes = Base64.decode(data, Base64.DEFAULT)
+                        val outFile = File(cacheDir, "${System.currentTimeMillis()}_$name")
+                        outFile.writeBytes(bytes)
+                        if (sb.isNotEmpty()) sb.append('\n')
+                        sb.append("![$name](${outFile.absolutePath})")
+                    }
+                }
+            } else {
+                val path = a.optString("path").ifBlank { a.optString("name") }
+                if (path.isNotBlank() && !sb.contains("@$path")) {
+                    if (sb.isNotEmpty()) sb.append('\n')
+                    sb.append("@$path")
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun detectFolderKind(dir: File): Any = when {
+        File(dir, "Package.swift").exists() -> "swift"
+        File(dir, "Cargo.toml").exists() -> "rust"
+        File(dir, "package.json").exists() -> "node"
+        File(dir, "pyproject.toml").exists() || File(dir, "requirements.txt").exists() -> "python"
+        File(dir, "go.mod").exists() -> "go"
+        File(dir, "build.gradle.kts").exists() || File(dir, "build.gradle").exists() -> "android"
+        else -> JSONObject.NULL
+    }
+
+    private fun fail(code: String, message: String) = JSONObject()
+        .put("ok", false)
+        .put("error", JSONObject().put("code", code).put("message", message))
+
+    companion object {
+        const val TICKET = PairedDevice.LOCAL_TICKET
+        const val ENDPOINT_ID = PairedDevice.LOCAL_ENDPOINT_ID
+        const val HARDWARE_MODEL = PairedDevice.LOCAL_HARDWARE_MODEL
+
+        fun owns(ticket: String): Boolean = ticket == TICKET
+
+        fun localDevice(context: Context): PairedDevice = PairedDevice(
+            ticket = TICKET,
+            id = ENDPOINT_ID,
+            name = "This Device (Local)",
+            hardwareModel = HARDWARE_MODEL,
+            relayAllowed = false,
+            osVersion = "Android ${Build.VERSION.RELEASE}",
+        )
+    }
+}

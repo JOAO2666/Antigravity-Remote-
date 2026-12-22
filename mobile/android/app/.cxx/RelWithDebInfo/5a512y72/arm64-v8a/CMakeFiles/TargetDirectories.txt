@@ -1,0 +1,4 @@
+/home/antigravity/JOAO2666/Antigravity-Remote-/mobile/android/app/.cxx/RelWithDebInfo/5a512y72/arm64-v8a/CMakeFiles/pty_jni.dir
+/home/antigravity/JOAO2666/Antigravity-Remote-/mobile/android/app/.cxx/RelWithDebInfo/5a512y72/arm64-v8a/CMakeFiles/proot_bridge.dir
+/home/antigravity/JOAO2666/Antigravity-Remote-/mobile/android/app/.cxx/RelWithDebInfo/5a512y72/arm64-v8a/CMakeFiles/edit_cache.dir
+/home/antigravity/JOAO2666/Antigravity-Remote-/mobile/android/app/.cxx/RelWithDebInfo/5a512y72/arm64-v8a/CMakeFiles/rebuild_cache.dir

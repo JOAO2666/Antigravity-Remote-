@@ -1,0 +1,612 @@
+package moe.n4tsu.agyremote.ui.workspace
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.androidworkspace.chat.StreamJsonManager
+import com.androidworkspace.runtime.CodexAuthManager
+import com.androidworkspace.runtime.OpenCodeAuthManager
+import com.androidworkspace.ui.chat.ArtifactsSheet
+import com.androidworkspace.ui.chat.AuthBottomSheet
+import com.androidworkspace.ui.chat.ChatLoggerSheet
+import com.androidworkspace.ui.chat.ChatViewModel
+import com.androidworkspace.ui.chat.CodeSearchSheet
+import com.androidworkspace.ui.chat.DiffViewerDialog
+import com.androidworkspace.ui.chat.LiveVoiceOverlay
+import com.androidworkspace.ui.chat.MinimizedVoiceFloatingPill
+import com.androidworkspace.ui.chat.SwarmActivityPill
+import com.androidworkspace.ui.chat.SwarmOverviewSheet
+import com.androidworkspace.ui.components.EngineSwitchingOverlay
+import com.androidworkspace.ui.diagnostics.DiagnosticsScreen
+import com.androidworkspace.ui.diagnostics.DiagnosticsViewModel
+import com.androidworkspace.ui.settings.CodexLoginScreen
+import com.androidworkspace.ui.settings.EcosystemConfigSheet
+import com.androidworkspace.ui.settings.McpServersSheet
+import com.androidworkspace.ui.settings.MultiEngineScreen
+import com.androidworkspace.ui.settings.OpenCodeLoginScreen
+import com.androidworkspace.ui.settings.PluginAuthModalSheet
+import com.androidworkspace.ui.settings.PluginsSheet
+import com.androidworkspace.ui.settings.SettingsViewModel
+import com.androidworkspace.ui.setup.SetupScreen as LocalRuntimeSetupScreen
+import com.androidworkspace.ui.setup.SetupViewModel
+import com.androidworkspace.ui.terminal.AlpineQuickCommand
+import com.androidworkspace.ui.terminal.RawTerminalScreen
+import com.androidworkspace.ui.terminal.TerminalViewModel
+import com.androidworkspace.ui.todo.TodoCategory
+import com.androidworkspace.ui.todo.TodoPriority
+import com.androidworkspace.ui.todo.TodoScreen
+import com.androidworkspace.ui.todo.TodoViewModel
+import com.androidworkspace.ui.workspaces.WorkspacesScreen
+import com.androidworkspace.ui.workspaces.WorkspacesViewModel
+import com.androidworkspace.widget.WidgetDeepLinkRouter
+import com.androidworkspace.widget.WidgetRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import moe.n4tsu.agyremote.R
+import moe.n4tsu.agyremote.state.WorkspaceViewModel
+import moe.n4tsu.agyremote.ui.components.GlassScreenShell
+
+enum class LocalToolScreen {
+    TERMINAL,
+    WORKSPACES,
+    TODO,
+    LOCAL_SETUP,
+    MULTI_ENGINE,
+    DIAGNOSTICS,
+    CODEX_LOGIN,
+    OPENCODE_LOGIN,
+    FULL_LOCAL_SETTINGS,
+}
+
+enum class LocalToolSheet {
+    DIFF,
+    CODE_SEARCH,
+    ARTIFACTS,
+    SWARM,
+    LOGS,
+    MCP,
+    PLUGINS,
+    ECOSYSTEM_CONFIG,
+    LOCAL_AUTH,
+}
+
+@Composable
+fun LocalSwarmBanner(onOpenSwarm: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val streamManager = remember(context) { StreamJsonManager.getInstance(context.applicationContext) }
+    val swarmSession by streamManager.swarmSession.collectAsState()
+    SwarmActivityPill(
+        swarmSession = swarmSession,
+        onClick = onOpenSwarm,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun LocalEngineSwitchingBanner() {
+    val context = LocalContext.current
+    val streamManager = remember(context) { StreamJsonManager.getInstance(context.applicationContext) }
+    val switchState by streamManager.engineSwitchState.collectAsState()
+    EngineSwitchingOverlay(switchState = switchState)
+}
+
+/**
+ * Hosts every Android WorkSpace full-screen tool, modal sheet, and Live Voice surface
+ * inside AGY Remote's Liquid Glass visual shell and navigation flow.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocalToolsOverlay(
+    vm: WorkspaceViewModel,
+    activeScreen: LocalToolScreen?,
+    activeSheet: LocalToolSheet?,
+    onScreenChange: (LocalToolScreen?) -> Unit,
+    onSheetChange: (LocalToolSheet?) -> Unit,
+    onInsertIntoComposer: (String) -> Unit,
+    openLiveVoiceSignal: Int,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val chatVm: ChatViewModel = viewModel()
+    val terminalVm: TerminalViewModel = viewModel()
+    val workspacesVm: WorkspacesViewModel = viewModel()
+    val settingsVm: SettingsViewModel = viewModel()
+    val setupVm: SetupViewModel = viewModel()
+    val todoVm: TodoViewModel = viewModel()
+    val diagnosticsVm: DiagnosticsViewModel = viewModel()
+
+    val streamManager = remember(context) { StreamJsonManager.getInstance(context.applicationContext) }
+    val artifacts by streamManager.artifacts.collectAsState()
+    val swarmSession by streamManager.swarmSession.collectAsState()
+    val isGenerating by streamManager.isGenerating.collectAsState()
+    val authEvent by streamManager.authEvent.collectAsState()
+    val activeWorkspace by vm.appSettings.activeWorkspace.collectAsState()
+    val liveVoiceState by chatVm.liveVoiceState.collectAsState()
+    val pluginAuthPhase by settingsVm.pluginAuthPhase.collectAsState()
+    val pendingWidgetReq by WidgetDeepLinkRouter.pendingRequest.collectAsState()
+    val codexInstallState by chatVm.codexInstallState.collectAsState()
+    val openCodeInstallState by chatVm.openCodeInstallState.collectAsState()
+    val codexModel by vm.appSettings.codexModel.collectAsState()
+    val openCodeModel by vm.appSettings.openCodeModel.collectAsState()
+
+    var codexAuthPreview by remember { mutableStateOf<String?>(null) }
+    var openCodeAuthEntries by remember { mutableStateOf<List<com.androidworkspace.runtime.OpenCodeAuthEntry>>(emptyList()) }
+
+    fun openUrlInBrowser(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    LaunchedEffect(activeScreen) {
+        when (activeScreen) {
+            LocalToolScreen.WORKSPACES -> workspacesVm.refresh()
+            LocalToolScreen.CODEX_LOGIN -> {
+                codexAuthPreview = withContext(Dispatchers.IO) {
+                    runCatching { CodexAuthManager(context).getMaskedPreview() }.getOrNull()
+                }
+            }
+            LocalToolScreen.OPENCODE_LOGIN -> {
+                openCodeAuthEntries = withContext(Dispatchers.IO) {
+                    runCatching { OpenCodeAuthManager(context).listEntries() }.getOrDefault(emptyList())
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // Respond to Live Voice trigger signals from AddSheet / More menu / slash commands.
+    LaunchedEffect(openLiveVoiceSignal) {
+        if (openLiveVoiceSignal > 0) {
+            chatVm.requestOpenLiveVoice()
+        }
+    }
+
+    // Respond to local setup/auth signals emitted by LocalWorkspaceTransport.
+    LaunchedEffect(vm.localSetupRequested) {
+        if (vm.localSetupRequested) {
+            vm.consumeLocalSetupRequest()
+            onScreenChange(LocalToolScreen.LOCAL_SETUP)
+        }
+    }
+    LaunchedEffect(vm.localAuthRequested) {
+        if (vm.localAuthRequested) {
+            vm.consumeLocalAuthRequest()
+            if (authEvent != null) {
+                onSheetChange(LocalToolSheet.LOCAL_AUTH)
+            } else {
+                onScreenChange(LocalToolScreen.MULTI_ENGINE)
+            }
+        }
+    }
+
+    // Respond to Home Screen Glance Widget deep links.
+    LaunchedEffect(pendingWidgetReq) {
+        val req = pendingWidgetReq ?: return@LaunchedEffect
+        when (req) {
+            is WidgetRequest.OpenTodo -> {
+                onScreenChange(LocalToolScreen.TODO)
+                if (req.openNewSheet) todoVm.requestOpenCreateSheet()
+            }
+            is WidgetRequest.OpenTerminal -> onScreenChange(LocalToolScreen.TERMINAL)
+            is WidgetRequest.OpenWorkspaces -> onScreenChange(LocalToolScreen.WORKSPACES)
+            is WidgetRequest.OpenSetup -> onScreenChange(LocalToolScreen.LOCAL_SETUP)
+            is WidgetRequest.OpenVoice -> chatVm.requestOpenLiveVoice()
+            is WidgetRequest.OpenSwarm -> onSheetChange(LocalToolSheet.SWARM)
+            is WidgetRequest.SwitchWorkspace -> {
+                vm.enableLocalMode(selectNow = true)
+                vm.appSettings.setActiveWorkspace(req.path)
+            }
+            else -> Unit
+        }
+        WidgetDeepLinkRouter.consume(req)
+    }
+
+    val currentWorkspace = vm.currentFolder?.takeIf { vm.isLocalSelected && it.isNotBlank() } ?: activeWorkspace
+
+    // Full-screen tool overlays wrapped in AGY Remote's Liquid Glass shell.
+    AnimatedVisibility(
+        visible = activeScreen != null,
+        enter = fadeIn() + slideInVertically { it / 16 },
+        exit = fadeOut() + slideOutVertically { it / 16 },
+    ) {
+        val screen = activeScreen ?: return@AnimatedVisibility
+        BackHandler { onScreenChange(null) }
+        when (screen) {
+            LocalToolScreen.TERMINAL -> GlassScreenShell(
+                title = stringResource(R.string.tool_terminal),
+                subtitle = "Alpine Linux (PRoot)",
+                onBack = { onScreenChange(null) },
+            ) {
+                RawTerminalScreen(
+                    viewModel = terminalVm,
+                    onBack = { onScreenChange(null) },
+                    onSaveErrorToTodo = { title, notes ->
+                        todoVm.addTodo(
+                            title = title,
+                            notes = notes,
+                            priority = TodoPriority.HIGH,
+                            category = TodoCategory.BUGFIX,
+                        )
+                        vm.toast("Saved error to To-Do")
+                    },
+                )
+            }
+            LocalToolScreen.WORKSPACES -> GlassScreenShell(
+                title = stringResource(R.string.tool_workspaces),
+                subtitle = currentWorkspace.substringAfterLast('/'),
+                onBack = { onScreenChange(null) },
+            ) {
+                WorkspacesScreen(
+                    workspacesViewModel = workspacesVm,
+                    onResumeConversation = { convId ->
+                        vm.enableLocalMode(selectNow = true)
+                        vm.openChat(convId)
+                        onScreenChange(null)
+                    },
+                    onStartNewChat = {
+                        vm.enableLocalMode(selectNow = true)
+                        vm.newChat(vm.appSettings.activeWorkspace.value)
+                        onScreenChange(null)
+                    },
+                    onMentionInChat = { mention ->
+                        onInsertIntoComposer("$mention ")
+                        onScreenChange(null)
+                    },
+                    onOpenInTerminal = { path ->
+                        terminalVm.openInDirectory(path)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                )
+            }
+            LocalToolScreen.TODO -> GlassScreenShell(
+                title = stringResource(R.string.tool_todo),
+                subtitle = "Tasks & AI Runner",
+                onBack = { onScreenChange(null) },
+            ) {
+                TodoScreen(
+                    todoViewModel = todoVm,
+                    onOpenDrawer = { onScreenChange(null) },
+                    onExecuteWithAi = { item ->
+                        val prompt = buildString {
+                            append("Task: ").append(item.title)
+                            if (item.notes.isNotBlank()) append("\n\nDetails:\n").append(item.notes)
+                        }
+                        onScreenChange(null)
+                        vm.sendTaskFromTodo(prompt)
+                    },
+                )
+            }
+            LocalToolScreen.LOCAL_SETUP -> GlassScreenShell(
+                title = stringResource(R.string.local_setup),
+                subtitle = "Micro Linux • Engine • Auth",
+                onBack = { onScreenChange(null) },
+            ) {
+                LocalRuntimeSetupScreen(
+                    viewModel = setupVm,
+                    onSetupComplete = {
+                        vm.appSettings.setSetupCompleted(true)
+                        settingsVm.refreshInstallStatus()
+                        settingsVm.refreshOpenCodeStatus()
+                        vm.enableLocalMode(selectNow = true)
+                        vm.refreshLocalState()
+                        onScreenChange(null)
+                    },
+                    onOpenTerminal = { onScreenChange(LocalToolScreen.TERMINAL) },
+                    onOpenAlpineCommand = { cmd ->
+                        terminalVm.launchAlpineCommand(cmd)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                )
+            }
+            LocalToolScreen.MULTI_ENGINE -> GlassScreenShell(
+                title = stringResource(R.string.tool_engines),
+                subtitle = "Antigravity • Codex • OpenCode",
+                onBack = { onScreenChange(null) },
+            ) {
+                MultiEngineScreen(
+                    settingsViewModel = settingsVm,
+                    onBack = {
+                        vm.refreshLocalState()
+                        onScreenChange(null)
+                    },
+                    onOpenAgyaAuth = {
+                        scope.launch {
+                            streamManager.triggerAuthProbe()
+                            onSheetChange(LocalToolSheet.LOCAL_AUTH)
+                        }
+                    },
+                    onOpenAlpineCommand = { cmd ->
+                        terminalVm.launchAlpineCommand(cmd)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                    onSwitchToChatWithPill = { msg ->
+                        vm.refreshLocalState()
+                        vm.toast(msg)
+                        onScreenChange(null)
+                    },
+                )
+            }
+            LocalToolScreen.DIAGNOSTICS -> GlassScreenShell(
+                title = stringResource(R.string.tool_diagnostics),
+                subtitle = "PRoot • Binaries • Environment",
+                onBack = { onScreenChange(null) },
+            ) {
+                DiagnosticsScreen(
+                    viewModel = diagnosticsVm,
+                    onBack = { onScreenChange(null) },
+                )
+            }
+            LocalToolScreen.CODEX_LOGIN -> GlassScreenShell(
+                title = "Codex Sign In",
+                onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+            ) {
+                CodexLoginScreen(
+                    codexInstallState = codexInstallState,
+                    authPreview = codexAuthPreview,
+                    codexModel = codexModel,
+                    onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+                    onRefresh = {
+                        scope.launch {
+                            codexAuthPreview = withContext(Dispatchers.IO) {
+                                runCatching { CodexAuthManager(context).getMaskedPreview() }.getOrNull()
+                            }
+                        }
+                    },
+                    onInstallCodex = { settingsVm.installCodex() },
+                    onStartBrowserSignIn = {
+                        terminalVm.launchAlpineCommand(AlpineQuickCommand.CODEX_LOGIN)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                    onSaveApiKey = { key, onResult ->
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { CodexAuthManager(context).saveApiKey(key) }.map { }
+                            }
+                            onResult(res)
+                        }
+                    },
+                    onClearAuth = { onResult ->
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { CodexAuthManager(context).clearAuth() }.map { }
+                            }
+                            onResult(res)
+                        }
+                    },
+                    onApiKeyVerified = {
+                        vm.refreshLocalState()
+                        onScreenChange(null)
+                    },
+                )
+            }
+            LocalToolScreen.FULL_LOCAL_SETTINGS -> GlassScreenShell(
+                title = stringResource(R.string.local_runtime),
+                subtitle = "Storage • Updates • Runtime",
+                onBack = { onScreenChange(null) },
+            ) {
+                com.androidworkspace.ui.settings.SettingsScreen(
+                    settingsViewModel = settingsVm,
+                    onOpenAuth = {
+                        scope.launch {
+                            streamManager.triggerAuthProbe()
+                            onSheetChange(LocalToolSheet.LOCAL_AUTH)
+                        }
+                    },
+                    onOpenAlpineCommand = { cmd ->
+                        terminalVm.launchAlpineCommand(cmd)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                    onOpenEngineHub = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+                    onOpenTerminal = { onScreenChange(LocalToolScreen.TERMINAL) },
+                )
+            }
+            LocalToolScreen.OPENCODE_LOGIN -> GlassScreenShell(
+                title = "OpenCode Sign In",
+                onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+            ) {
+                OpenCodeLoginScreen(
+                    openCodeInstallState = openCodeInstallState,
+                    authEntries = openCodeAuthEntries,
+                    openCodeModel = openCodeModel,
+                    onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+                    onRefresh = {
+                        scope.launch {
+                            openCodeAuthEntries = withContext(Dispatchers.IO) {
+                                runCatching { OpenCodeAuthManager(context).listEntries() }.getOrDefault(emptyList())
+                            }
+                        }
+                    },
+                    onInstallOpenCode = { settingsVm.installOpenCode() },
+                    onSaveApiKey = { providerId, apiKey, onResult ->
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { OpenCodeAuthManager(context).saveApiKey(providerId, apiKey) }.map { }
+                            }
+                            onResult(res)
+                        }
+                    },
+                    onRemoveProvider = { providerId, onResult ->
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { OpenCodeAuthManager(context).removeProvider(providerId) }.map { }
+                            }
+                            onResult(res)
+                        }
+                    },
+                    onClearAllProviders = { onResult ->
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { OpenCodeAuthManager(context).clearAll() }.map { }
+                            }
+                            onResult(res)
+                        }
+                    },
+                    onOpenTerminalAuth = {
+                        terminalVm.launchAlpineCommand(AlpineQuickCommand.OPENCODE_AUTH_LOGIN)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                )
+            }
+        }
+    }
+
+    // Modal tool sheets.
+    when (activeSheet) {
+        LocalToolSheet.DIFF -> DiffViewerDialog(
+            workspacePath = currentWorkspace,
+            isGenerating = isGenerating,
+            onSendReviewComments = { reviewPrompt ->
+                onSheetChange(null)
+                onInsertIntoComposer(reviewPrompt)
+            },
+            onDismiss = { onSheetChange(null) },
+        )
+        LocalToolSheet.CODE_SEARCH -> CodeSearchSheet(
+            workspacePath = currentWorkspace,
+            onInsertMention = { mention ->
+                onInsertIntoComposer("$mention ")
+                onSheetChange(null)
+            },
+            onDismiss = { onSheetChange(null) },
+        )
+        LocalToolSheet.ARTIFACTS -> ArtifactsSheet(
+            artifacts = artifacts,
+            onDismissRequest = { onSheetChange(null) },
+            onProceed = { item ->
+                streamManager.markArtifactReviewed(item.path, true)
+                onSheetChange(null)
+                onInsertIntoComposer("Proceed with ${item.title}")
+            },
+        )
+        LocalToolSheet.SWARM -> {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            SwarmOverviewSheet(
+                swarmSession = swarmSession,
+                onDismissRequest = { onSheetChange(null) },
+                sheetState = sheetState,
+                isGenerating = isGenerating,
+                onSteerAgent = { agent, instruction ->
+                    onInsertIntoComposer("@$agent $instruction")
+                    onSheetChange(null)
+                },
+            )
+        }
+        LocalToolSheet.LOGS -> ChatLoggerSheet(
+            onDismiss = { onSheetChange(null) },
+        )
+        LocalToolSheet.MCP -> McpServersSheet(
+            settingsViewModel = settingsVm,
+            onOpenTerminalFallback = {
+                onSheetChange(null)
+                onScreenChange(LocalToolScreen.TERMINAL)
+            },
+            onDismiss = { onSheetChange(null) },
+        )
+        LocalToolSheet.PLUGINS -> PluginsSheet(
+            settingsViewModel = settingsVm,
+            onOpenTerminalFallback = {
+                onSheetChange(null)
+                onScreenChange(LocalToolScreen.TERMINAL)
+            },
+            onDismiss = { onSheetChange(null) },
+        )
+        LocalToolSheet.ECOSYSTEM_CONFIG -> EcosystemConfigSheet(
+            settingsViewModel = settingsVm,
+            onDismiss = { onSheetChange(null) },
+        )
+        LocalToolSheet.LOCAL_AUTH -> {
+            authEvent?.let { ev ->
+                AuthBottomSheet(
+                    authEvent = ev,
+                    onOpenBrowser = { url -> openUrlInBrowser(url) },
+                    onSubmitCode = { code -> streamManager.submitAuthCode(code) },
+                    onDismiss = {
+                        streamManager.dismissAuth()
+                        onSheetChange(null)
+                    },
+                    onRegenerateLink = {
+                        scope.launch { streamManager.triggerAuthProbe() }
+                    },
+                )
+            }
+        }
+        null -> Unit
+    }
+
+    // Plugin auth sheet whenever an interactive plugin login is active.
+    PluginAuthModalSheet(
+        phase = pluginAuthPhase,
+        onSubmitCode = { code -> settingsVm.submitPluginAuthCode(code) },
+        onRetry = null,
+        onOpenTerminalFallback = {
+            settingsVm.dismissPluginAuth()
+            onScreenChange(LocalToolScreen.TERMINAL)
+        },
+        onDismiss = { settingsVm.dismissPluginAuth() },
+    )
+
+    // Live Voice full-screen overlay or floating dock pill.
+    if (liveVoiceState.isActive && !liveVoiceState.isMinimized) {
+        LiveVoiceOverlay(
+            state = liveVoiceState,
+            onToggleMute = { chatVm.toggleLiveVoiceMute() },
+            onInterrupt = { chatVm.interruptLiveVoice() },
+            onSelectRoute = { route -> chatVm.selectLiveVoiceRoute(route) },
+            onToggleHandsFreeDuplex = { chatVm.toggleLiveVoiceHandsFree() },
+            onToggleNarrateTools = { chatVm.toggleLiveVoiceNarrateTools() },
+            onRetryStart = { chatVm.startLiveVoice() },
+            onMinimize = { chatVm.minimizeLiveVoice() },
+            onEndSession = { chatVm.stopLiveVoice() },
+            onRequestOverlayPermission = {
+                runCatching {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    context.startActivity(intent)
+                }
+            },
+        )
+    } else if (liveVoiceState.isActive && liveVoiceState.isMinimized) {
+        Box(Modifier.fillMaxSize().padding(top = 96.dp, end = 16.dp)) {
+            MinimizedVoiceFloatingPill(
+                state = liveVoiceState,
+                onExpand = { chatVm.expandLiveVoice() },
+                onToggleMute = { chatVm.toggleLiveVoiceMute() },
+                onEndSession = { chatVm.stopLiveVoice() },
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+        }
+    }
+}

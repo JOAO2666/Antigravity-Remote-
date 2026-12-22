@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_preview_bg">#F7F8FC</color>
+    <color name="widget_preview_card">#FFFFFF</color>
+    <color name="widget_preview_card_border">#E8ECF4</color>
+    <color name="widget_preview_hero_bg">#DDE2FF</color>
+    <color name="widget_preview_on_hero">#171C4B</color>
+    <color name="widget_preview_on_hero_sub">#2B315E</color>
+    <color name="widget_preview_on_surface">#171C3B</color>
+    <color name="widget_preview_on_surface_variant">#2B3048</color>
+    <color name="widget_preview_reset">#555A72</color>
+    <color name="widget_preview_refresh_bg">#EBEEF8</color>
+    <color name="widget_preview_refresh_fg">#232844</color>
+    <color name="widget_preview_5h">#2A58F6</color>
+    <color name="widget_preview_5h_track">#DCE4FF</color>
+    <color name="widget_preview_wk">#8E30EB</color>
+    <color name="widget_preview_wk_track">#EADCFB</color>
+</resources>
