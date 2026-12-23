@@ -1335,7 +1335,7 @@ fun EcosystemConfigSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 680.dp)
+                .heightIn(min = if (editingItem != null) 380.dp else 260.dp, max = 680.dp)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Horizontal)

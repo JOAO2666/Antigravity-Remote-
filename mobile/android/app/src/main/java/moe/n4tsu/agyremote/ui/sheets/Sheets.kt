@@ -128,19 +128,92 @@ import kotlin.math.roundToInt
 
 /** "Select model": the first models with a checkmark, an Effort row, and "More models". */
 @Composable
-fun ModelPickerSheet(vm: WorkspaceViewModel, onDismiss: () -> Unit) {
+fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
+    val context = LocalContext.current
     var page by remember { mutableStateOf("main") }
+    LaunchedEffect(Unit) { vm.refreshModels(true) }
     val primary = vm.models.take(4).toMutableList().apply { vm.selectedModel?.let { if (it !in this) add(it) } }
     val more = vm.models.filterNot { it in primary }
     AppSheet(onDismiss) {
         val closeSheet = rememberCloseSheet(onDismiss)
+        val hideThen = LocalHideSheetThen.current
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
         SheetPages(page, { it == "main" }) { shown -> when (shown) {
             "main" -> {
-                SheetBar(stringResource(R.string.select_model), onClose = onDismiss)
+                SheetBar(
+                    stringResource(R.string.select_model),
+                    onDone = onDismiss,
+                    onRefresh = { vm.refreshModels(true) },
+                    refreshing = vm.modelsLoading,
+                )
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Group(primary.map { m -> { CheckRow(m.name, m.id == vm.selectedModel?.id) { vm.selectModel(m); closeSheet() } } }, inset = 20.dp)
+                    if (vm.modelsLoading) {
+                        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(3.dp),
+                                color = c.primary,
+                                trackColor = c.onSurface.copy(alpha = 0.08f),
+                                strokeCap = StrokeCap.Round,
+                            )
+                            Text(
+                                stringResource(R.string.updating_models),
+                                style = AppType.sans(12.5f, color = c.onSurfaceVariant),
+                            )
+                        }
+                    }
+                    if (vm.modelsNeedsAuth && onSignIn != null) {
+                        Group(listOf(
+                            {
+                                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Sign in required", "Login necessário"),
+                                        style = AppType.sans(15.5f, FontWeight.SemiBold, c.onSurface),
+                                    )
+                                    Text(
+                                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                            context,
+                                            "Sign in to Antigravity to load the live list of available models.",
+                                            "Faça login no Antigravity para carregar a lista atualizada de modelos.",
+                                        ),
+                                        style = AppType.sans(13.5f, color = c.onSurfaceVariant),
+                                    )
+                                }
+                            },
+                            {
+                                SheetRow(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Sign in to Antigravity", "Entrar no Antigravity"),
+                                    Icons.Outlined.Lock,
+                                    titleColor = c.primary,
+                                    chevron = true,
+                                    onClick = { val run = { onDismiss(); onSignIn() }; hideThen?.invoke(run) ?: run() },
+                                )
+                            },
+                        ), inset = 20.dp)
+                    } else if (!vm.modelsError.isNullOrBlank()) {
+                        Group(listOf(
+                            {
+                                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Could not refresh models", "Não foi possível atualizar os modelos"),
+                                        style = AppType.sans(15f, FontWeight.SemiBold, c.onSurface),
+                                    )
+                                    Text(vm.modelsError.orEmpty(), style = AppType.sans(13f, color = c.errorRed))
+                                }
+                            },
+                            {
+                                SheetRow(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Refresh now", "Atualizar agora"),
+                                    Icons.Filled.Refresh,
+                                    titleColor = c.primary,
+                                    onClick = { vm.refreshModels(true) },
+                                )
+                            },
+                        ), inset = 20.dp)
+                    }
+                    if (primary.isNotEmpty()) {
+                        Group(primary.map { m -> { CheckRow(m.name, m.id == vm.selectedModel?.id) { vm.selectModel(m); closeSheet() } } }, inset = 20.dp)
+                    }
                     if (!vm.selectedModel?.efforts.isNullOrEmpty()) {
                         Group(listOf { SheetRow(stringResource(R.string.effort), value = vm.selectedEffort?.name, chevron = true, onClick = { page = "effort" }) })
                     }
@@ -155,8 +228,21 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onDismiss: () -> Unit) {
                 }
             }
             else -> {
-                SheetBar(stringResource(R.string.more_models), onBack = { page = "main" })
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding()) {
+                SheetBar(
+                    stringResource(R.string.more_models),
+                    onBack = { page = "main" },
+                    onRefresh = { vm.refreshModels(true) },
+                    refreshing = vm.modelsLoading,
+                )
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (vm.modelsLoading) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(3.dp),
+                            color = c.primary,
+                            trackColor = c.onSurface.copy(alpha = 0.08f),
+                            strokeCap = StrokeCap.Round,
+                        )
+                    }
                     Group(more.map { m -> { CheckRow(m.name, m.id == vm.selectedModel?.id) { vm.selectModel(m); closeSheet() } } }, inset = 20.dp)
                 }
             }
@@ -418,6 +504,7 @@ fun AddSheet(
 
     AppSheet(onDismiss, large = false) {
         val closeSheet = rememberCloseSheet(onDismiss)
+        val hideThenTool = LocalHideSheetThen.current
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
         SheetPages(page, { it == "main" }) { shown -> when (shown) {
             "files" -> FileListPage(vm, composer, onBack = { page = "main" }, onDone = onDismiss)
@@ -442,21 +529,25 @@ fun AddSheet(
                     val n = vm.info?.commands?.size ?: 0
                     ToolRow(Icons.Outlined.Edit, Color(0xFF8F6BFF), stringResource(R.string.slash_commands_skills), stringResource(R.string.x_commands_from_agy, n)) { page = "commands" }
                     if (onOpenTool != null) {
+                        val openAfterHide: (String) -> Unit = { tool ->
+                            val run = { onDismiss(); onOpenTool(tool) }
+                            hideThenTool?.invoke(run) ?: run()
+                        }
                         Spacer(Modifier.height(8.dp))
-                        ToolRow(Icons.Outlined.Mic, Color(0xFF1AD1B8), stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { closeSheet(); onOpenTool("voice") }
+                        ToolRow(Icons.Outlined.Mic, Color(0xFF1AD1B8), stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { openAfterHide("voice") }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile(Icons.Outlined.Difference, c.primary, stringResource(R.string.tool_diff), Modifier.weight(1f)) { closeSheet(); onOpenTool("diff") }
-                            Tile(Icons.Outlined.Code, Color(0xFF8F6BFF), stringResource(R.string.tool_code_search), Modifier.weight(1f)) { closeSheet(); onOpenTool("code_search") }
-                            Tile(Icons.Outlined.Terminal, c.connectedGreen, stringResource(R.string.tool_terminal), Modifier.weight(1f)) { closeSheet(); onOpenTool("terminal") }
-                            Tile(Icons.Outlined.Checklist, c.warningAmber, stringResource(R.string.tool_todo), Modifier.weight(1f)) { closeSheet(); onOpenTool("todo") }
+                            Tile(Icons.Outlined.Difference, c.primary, stringResource(R.string.tool_diff), Modifier.weight(1f)) { openAfterHide("diff") }
+                            Tile(Icons.Outlined.Code, Color(0xFF8F6BFF), stringResource(R.string.tool_code_search), Modifier.weight(1f)) { openAfterHide("code_search") }
+                            Tile(Icons.Outlined.Terminal, c.connectedGreen, stringResource(R.string.tool_terminal), Modifier.weight(1f)) { openAfterHide("terminal") }
+                            Tile(Icons.Outlined.Checklist, c.warningAmber, stringResource(R.string.tool_todo), Modifier.weight(1f)) { openAfterHide("todo") }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile(Icons.Outlined.AutoAwesome, c.ramp[3], stringResource(R.string.tool_artifacts), Modifier.weight(1f)) { closeSheet(); onOpenTool("artifacts") }
-                            Tile(Icons.Outlined.Folder, c.primary, stringResource(R.string.tool_workspaces), Modifier.weight(1f)) { closeSheet(); onOpenTool("workspaces") }
-                            Tile(Icons.Outlined.Hub, Color(0xFF38A8FA), stringResource(R.string.tool_swarm), Modifier.weight(1f)) { closeSheet(); onOpenTool("swarm") }
-                            Tile(Icons.Outlined.BugReport, c.onSurfaceVariant, stringResource(R.string.tool_logs), Modifier.weight(1f)) { closeSheet(); onOpenTool("logs") }
+                            Tile(Icons.Outlined.AutoAwesome, c.ramp[3], stringResource(R.string.tool_artifacts), Modifier.weight(1f)) { openAfterHide("artifacts") }
+                            Tile(Icons.Outlined.Folder, c.primary, stringResource(R.string.tool_workspaces), Modifier.weight(1f)) { openAfterHide("workspaces") }
+                            Tile(Icons.Outlined.Hub, Color(0xFF38A8FA), stringResource(R.string.tool_swarm), Modifier.weight(1f)) { openAfterHide("swarm") }
+                            Tile(Icons.Outlined.BugReport, c.onSurfaceVariant, stringResource(R.string.tool_logs), Modifier.weight(1f)) { openAfterHide("logs") }
                         }
                     }
                     Text(stringResource(R.string.quick_commands), style = AppType.sans(14f, FontWeight.Medium, c.onSurfaceVariant), modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 10.dp))
@@ -629,6 +720,7 @@ fun ComputerPickerSheet(
             }
         }
         Box {
+        val hideThenSetup = LocalHideSheetThen.current
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp).navigationBarsPadding()) {
             SectionHeader(stringResource(R.string.local_section_title))
             val localReady = remember { vm.isLocalRuntimeReady }
@@ -644,7 +736,8 @@ fun ComputerPickerSheet(
                         onClick = {
                             vm.enableLocalMode(selectNow = true)
                             if (!localReady && onOpenLocalSetup != null) {
-                                onDismiss(); onOpenLocalSetup()
+                                val run = { onDismiss(); onOpenLocalSetup() }
+                                hideThenSetup?.invoke(run) ?: run()
                             } else {
                                 closeSheet()
                             }
@@ -658,7 +751,10 @@ fun ComputerPickerSheet(
                             icon = Icons.Outlined.Tune,
                             value = if (localReady) com.androidworkspace.ui.i18n.t("Ready", "Pronto") else "",
                             chevron = true,
-                            onClick = { onDismiss(); onOpenLocalSetup() },
+                            onClick = {
+                                val run = { onDismiss(); onOpenLocalSetup() }
+                                hideThenSetup?.invoke(run) ?: run()
+                            },
                         )
                     }
                 }
@@ -744,7 +840,13 @@ private fun HostRow(vm: WorkspaceViewModel, d: moe.n4tsu.agyremote.state.PairedD
         Icon(moe.n4tsu.agyremote.ui.components.deviceIcon(d.hardwareModel), null, Modifier.width(32.dp).size(22.dp), tint = if (current) c.primary else c.onSurfaceVariant)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(d.name, style = AppType.sans(16f, FontWeight.SemiBold, c.onSurface), maxLines = 1)
+                Text(
+                    d.name,
+                    style = AppType.sans(16f, FontWeight.SemiBold, c.onSurface),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 if (d.isDemo) DemoBadge()
                 if (d.isLocal) LocalBadge()
                 Box(Modifier.size(7.dp).background(dot, CircleShape))
@@ -933,6 +1035,7 @@ fun DemoBadge() {
     val c = LocalAppColors.current
     Text(
         stringResource(R.string.demo_badge), style = AppType.sans(11f, FontWeight.SemiBold, c.primary),
+        maxLines = 1, softWrap = false,
         modifier = Modifier.background(c.primary.copy(alpha = 0.14f), androidx.compose.foundation.shape.RoundedCornerShape(50))
             .padding(horizontal = 7.dp, vertical = 2.dp),
     )
@@ -944,6 +1047,7 @@ fun LocalBadge() {
     val c = LocalAppColors.current
     Text(
         stringResource(R.string.local_badge), style = AppType.sans(11f, FontWeight.SemiBold, c.connectedGreen),
+        maxLines = 1, softWrap = false,
         modifier = Modifier.background(c.connectedGreen.copy(alpha = 0.14f), androidx.compose.foundation.shape.RoundedCornerShape(50))
             .padding(horizontal = 7.dp, vertical = 2.dp),
     )

@@ -163,7 +163,9 @@ fun SetupScreen(
     modifier: Modifier = Modifier,
     onOpenTerminal: () -> Unit = {},
     onOpenAlpineCommand: (AlpineQuickCommand) -> Unit = {},
-    embeddedInGlassShell: Boolean = false
+    embeddedInGlassShell: Boolean = false,
+    allowReconfigure: Boolean = false,
+    preferEngineSelect: Boolean = false
 ) {
     val stage by viewModel.currentStage.collectAsState()
     val alpineState by viewModel.alpineInstallState.collectAsState()
@@ -224,7 +226,10 @@ fun SetupScreen(
     var hasSyncedEntry by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        viewModel.syncStageOnEntry()
+        viewModel.syncStageOnEntry(
+            allowReconfigure = allowReconfigure,
+            preferEngineSelect = preferEngineSelect
+        )
         hasSyncedEntry = true
     }
 
@@ -348,6 +353,7 @@ fun SetupScreen(
                     SetupStage.ENGINE_SELECT -> {
                         EngineSelectionCard(
                             selectedEngine = selectedEngine,
+                            alpineState = alpineState,
                             isAlpineInstalled = isAlpineInstalled,
                             isAgyaInstalled = isAgyaInstalled,
                             isCheckingAgya = isCheckingEngine,
@@ -688,6 +694,7 @@ private fun SetupInfoChip(text: String) {
 @Composable
 private fun EngineSelectionCard(
     selectedEngine: EngineType,
+    alpineState: AlpineInstallState,
     isAlpineInstalled: Boolean,
     isAgyaInstalled: Boolean,
     isCheckingAgya: Boolean,
@@ -704,6 +711,9 @@ private fun EngineSelectionCard(
     val isDark = LocalIsDarkTheme.current
     var showOpenCodePrivacyDialog by rememberSaveable { mutableStateOf(false) }
 
+    val isAlpineBusy = alpineState is AlpineInstallState.Downloading ||
+        alpineState is AlpineInstallState.Extracting ||
+        alpineState is AlpineInstallState.Configuring
     val isSelectedInstalled = when (selectedEngine) {
         EngineType.CODEX -> codexInstallState is CodexInstallState.Ready
         EngineType.OPENCODE -> openCodeInstallState is OpenCodeInstallState.Ready
@@ -712,7 +722,7 @@ private fun EngineSelectionCard(
     val isSelectedInstalling = when (selectedEngine) {
         EngineType.CODEX -> codexInstallState is CodexInstallState.Downloading || codexInstallState is CodexInstallState.Extracting
         EngineType.OPENCODE -> openCodeInstallState is OpenCodeInstallState.Downloading || openCodeInstallState is OpenCodeInstallState.Extracting
-        EngineType.AGY -> isCheckingAgya || isDownloadingAgya
+        EngineType.AGY -> isAlpineBusy || isCheckingAgya || isDownloadingAgya
     }
     val selectedError = when (selectedEngine) {
         EngineType.CODEX -> (codexInstallState as? CodexInstallState.Error)?.message
@@ -723,10 +733,13 @@ private fun EngineSelectionCard(
     if (showOpenCodePrivacyDialog) {
         AlertDialog(
             onDismissRequest = { showOpenCodePrivacyDialog = false },
-            title = { Text("OpenCode Data & Privacy Notice") },
+            title = { Text(t("OpenCode Data & Privacy Notice", "Aviso de Dados e Privacidade do OpenCode")) },
             text = {
                 Text(
-                    "Some OpenCode free-tier models may log or use prompts and code to improve models, while paid/BYOK providers follow their own zero-retention policies. Avoid sending confidential or proprietary code on free-tier models."
+                    t(
+                        "Some OpenCode free-tier models may log or use prompts and code to improve models, while paid/BYOK providers follow their own zero-retention policies. Avoid sending confidential or proprietary code on free-tier models.",
+                        "Alguns modelos gratuitos do OpenCode podem registrar ou usar prompts e código para melhoria dos modelos, enquanto provedores pagos/BYOK seguem suas próprias políticas. Evite enviar código confidencial nos modelos gratuitos."
+                    )
                 )
             },
             confirmButton = {
@@ -776,7 +789,10 @@ private fun EngineSelectionCard(
             SetupEngineOptionTile(
                 title = "Codex",
                 badge = "OpenAI",
-                description = "OpenAI coding agent (`codex exec`). Sign in with a free or paid ChatGPT account, or an OpenAI API key.",
+                description = t(
+                    "OpenAI coding agent (codex exec). Sign in with a free or paid ChatGPT account, or an OpenAI API key.",
+                    "Agente de código da OpenAI (codex exec). Entre com uma conta ChatGPT gratuita ou paga, ou chave de API OpenAI."
+                ),
                 isSelected = selectedEngine == EngineType.CODEX,
                 isInstalled = codexInstallState is CodexInstallState.Ready,
                 isInstalling = codexInstallState is CodexInstallState.Downloading || codexInstallState is CodexInstallState.Extracting,
@@ -786,11 +802,15 @@ private fun EngineSelectionCard(
                     else -> 0f
                 },
                 statusText = when (codexInstallState) {
-                    is CodexInstallState.Ready -> "Installed (${codexInstallState.version})"
-                    is CodexInstallState.Downloading -> codexInstallState.phaseLabel.ifBlank { "Downloading Codex..." }
-                    is CodexInstallState.Extracting -> codexInstallState.statusLabel.ifBlank { "Extracting Codex..." }
+                    is CodexInstallState.Ready -> t("Installed (${codexInstallState.version})", "Instalado (${codexInstallState.version})")
+                    is CodexInstallState.Downloading -> codexInstallState.phaseLabel.ifBlank { t("Downloading Codex...", "Baixando Codex...") }
+                    is CodexInstallState.Extracting -> codexInstallState.statusLabel.ifBlank { t("Extracting Codex...", "Extraindo Codex...") }
                     is CodexInstallState.Error -> codexInstallState.message
-                    CodexInstallState.NotInstalled -> if (isAlpineInstalled) "Ready to download" else "Downloads Micro Linux + Codex"
+                    CodexInstallState.NotInstalled -> if (isAlpineInstalled) {
+                        t("Ready to download", "Pronto para baixar")
+                    } else {
+                        t("Downloads Micro Linux + Codex", "Baixa Micro Linux + Codex")
+                    }
                 },
                 isError = codexInstallState is CodexInstallState.Error,
                 isDark = isDark,
@@ -806,8 +826,11 @@ private fun EngineSelectionCard(
             // 2. OpenCode
             SetupEngineOptionTile(
                 title = "OpenCode",
-                badge = "Free / BYOK",
-                description = "Open-source coding agent with free built-in models, OpenRouter, Anthropic, OpenAI, Gemini, and Copilot.",
+                badge = t("Free / BYOK", "Grátis / BYOK"),
+                description = t(
+                    "Open-source coding agent with free built-in models, OpenRouter, Anthropic, OpenAI, Gemini, and Copilot.",
+                    "Agente open-source com modelos gratuitos integrados, OpenRouter, Anthropic, OpenAI, Gemini e Copilot."
+                ),
                 isSelected = selectedEngine == EngineType.OPENCODE,
                 isInstalled = openCodeInstallState is OpenCodeInstallState.Ready,
                 isInstalling = openCodeInstallState is OpenCodeInstallState.Downloading || openCodeInstallState is OpenCodeInstallState.Extracting,
@@ -817,11 +840,15 @@ private fun EngineSelectionCard(
                     else -> 0f
                 },
                 statusText = when (openCodeInstallState) {
-                    is OpenCodeInstallState.Ready -> "Installed (${openCodeInstallState.version})"
-                    is OpenCodeInstallState.Downloading -> openCodeInstallState.phaseLabel.ifBlank { "Downloading OpenCode..." }
-                    is OpenCodeInstallState.Extracting -> openCodeInstallState.statusLabel.ifBlank { "Extracting OpenCode..." }
+                    is OpenCodeInstallState.Ready -> t("Installed (${openCodeInstallState.version})", "Instalado (${openCodeInstallState.version})")
+                    is OpenCodeInstallState.Downloading -> openCodeInstallState.phaseLabel.ifBlank { t("Downloading OpenCode...", "Baixando OpenCode...") }
+                    is OpenCodeInstallState.Extracting -> openCodeInstallState.statusLabel.ifBlank { t("Extracting OpenCode...", "Extraindo OpenCode...") }
                     is OpenCodeInstallState.Error -> openCodeInstallState.message
-                    OpenCodeInstallState.NotInstalled -> if (isAlpineInstalled) "Ready to download" else "Downloads Micro Linux + OpenCode"
+                    OpenCodeInstallState.NotInstalled -> if (isAlpineInstalled) {
+                        t("Ready to download", "Pronto para baixar")
+                    } else {
+                        t("Downloads Micro Linux + OpenCode", "Baixa Micro Linux + OpenCode")
+                    }
                 },
                 isError = openCodeInstallState is OpenCodeInstallState.Error,
                 isDark = isDark,
@@ -838,18 +865,37 @@ private fun EngineSelectionCard(
             SetupEngineOptionTile(
                 title = "Antigravity",
                 badge = "Google",
-                description = "Google Antigravity CLI with live duplex voice, /boost, and quota telemetry. Requires a Google account.",
+                description = t(
+                    "Google Antigravity CLI with live duplex voice, /boost, and quota telemetry. Requires a Google account.",
+                    "CLI oficial Google Antigravity com Voz ao Vivo, /boost e telemetria de cota. Requer conta Google."
+                ),
                 isSelected = selectedEngine == EngineType.AGY,
                 isInstalled = isAgyaInstalled,
-                isInstalling = isCheckingAgya || isDownloadingAgya,
-                progress = if (isCheckingAgya) -1f else agyaDownloadProgress,
+                isInstalling = isAlpineBusy || isCheckingAgya || isDownloadingAgya,
+                progress = when {
+                    alpineState is AlpineInstallState.Downloading -> alpineState.progress
+                    alpineState is AlpineInstallState.Extracting -> alpineState.progress
+                    alpineState is AlpineInstallState.Configuring -> -1f
+                    isCheckingAgya -> -1f
+                    else -> agyaDownloadProgress
+                },
                 statusText = when {
-                    isAgyaInstalled -> "Installed"
-                    isCheckingAgya -> "Checking latest Antigravity release..."
-                    isDownloadingAgya && agyaDownloadProgress > 0f -> "Downloading Antigravity ${(agyaDownloadProgress * 100).toInt()}%"
-                    isDownloadingAgya -> "Downloading & verifying Antigravity..."
+                    isAgyaInstalled -> t("Installed", "Instalado")
+                    alpineState is AlpineInstallState.Downloading -> t(
+                        "Preparing Micro Linux ${(alpineState.progress * 100).toInt()}%...",
+                        "Preparando Micro Linux ${(alpineState.progress * 100).toInt()}%..."
+                    )
+                    alpineState is AlpineInstallState.Extracting -> t("Extracting Micro Linux...", "Extraindo Micro Linux...")
+                    alpineState is AlpineInstallState.Configuring -> t("Configuring Micro Linux...", "Configurando Micro Linux...")
+                    isCheckingAgya -> t("Checking latest Antigravity release...", "Verificando última versão do Antigravity...")
+                    isDownloadingAgya && agyaDownloadProgress > 0f -> t(
+                        "Downloading Antigravity ${(agyaDownloadProgress * 100).toInt()}%",
+                        "Baixando Antigravity ${(agyaDownloadProgress * 100).toInt()}%"
+                    )
+                    isDownloadingAgya -> t("Downloading & verifying Antigravity...", "Baixando e verificando Antigravity...")
                     agyaError != null -> agyaError
-                    else -> "Ready to download"
+                    isAlpineInstalled -> t("Ready to download", "Pronto para baixar")
+                    else -> t("Downloads Micro Linux + Antigravity", "Baixa Micro Linux + Antigravity")
                 },
                 isError = agyaError != null,
                 isDark = isDark,
@@ -900,17 +946,26 @@ private fun EngineSelectionCard(
                         contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Installing ${selectedEngine.displayName}...", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        t("Installing ${selectedEngine.displayName}...", "Instalando ${selectedEngine.displayName}..."),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 } else if (isSelectedInstalled) {
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Continue with ${selectedEngine.displayName}", fontWeight = FontWeight.Bold)
+                    Text(
+                        t("Continue with ${selectedEngine.displayName}", "Continuar com ${selectedEngine.displayName}"),
+                        fontWeight = FontWeight.Bold
+                    )
                 } else {
                     Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedError != null) "Retry ${selectedEngine.displayName} Download"
-                        else "Download & Continue (${selectedEngine.displayName})",
+                        text = if (selectedError != null) {
+                            t("Retry ${selectedEngine.displayName} Download", "Tentar baixar ${selectedEngine.displayName} novamente")
+                        } else {
+                            t("Download & Continue (${selectedEngine.displayName})", "Baixar e continuar (${selectedEngine.displayName})")
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 }

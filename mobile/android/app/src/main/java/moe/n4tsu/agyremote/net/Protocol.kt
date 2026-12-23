@@ -84,6 +84,24 @@ data class Options(val model: String?, val effort: String?, val mode: String?) {
     }
 }
 
+data class ModelsReply(
+    val models: List<Model>,
+    val defaults: Options,
+    val needsAuth: Boolean = false,
+    val error: String? = null,
+) {
+    companion object {
+        fun from(o: JSONObject) = ModelsReply(
+            models = o.optJSONArray("models").mapObjects { m ->
+                Model(m.optString("id"), m.optString("name"), m.optJSONArray("efforts").mapObjects { Effort(it.optString("id"), it.optString("name")) })
+            },
+            defaults = Options.from(o.optJSONObject("defaults")),
+            needsAuth = o.optBoolean("needsAuth", false),
+            error = o.str("error")?.ifBlank { null },
+        )
+    }
+}
+
 data class ConnectorInfo(
     val protocol: Int,
     val computerName: String,

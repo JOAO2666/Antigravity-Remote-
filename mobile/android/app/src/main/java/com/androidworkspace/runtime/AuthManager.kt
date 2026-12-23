@@ -277,6 +277,7 @@ class AuthManager(private val context: Context) {
             }
         }
 
+        runCatching { com.androidworkspace.service.AppSettings.getInstance(context).clearUserAccountProfile() }
         return anyPurged
     }
 }

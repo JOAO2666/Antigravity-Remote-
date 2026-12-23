@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
@@ -72,77 +73,103 @@ import moe.n4tsu.agyremote.ui.workspace.glyph
 import moe.n4tsu.agyremote.ui.workspace.stackLabel
 
 /**
- * Empty chat (spec 5.1): the current project and up to four recent chats, just above the
- * composer. Hidden while the draft has text. The ambient backdrop is drawn behind this.
+ * Empty chat (spec 5.1): Gemini-style personalized greeting and inspiring headline, plus up to
+ * three recent chats just above the composer. Folder/workspace navigation lives in the menu drawer.
  */
 @Composable
-fun ZeroStateView(vm: WorkspaceViewModel, draftEmpty: Boolean, onProject: () -> Unit, modifier: Modifier = Modifier) {
+fun ZeroStateView(vm: WorkspaceViewModel, draftEmpty: Boolean, @Suppress("UNUSED_PARAMETER") onProject: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    // iOS viewModel.currentFolder: the folder entry for the next new chat (falls back to the first one).
-    val folder = vm.currentFolderEntry
-    val folderPath = folder?.path
+    val folderPath = vm.currentFolderEntry?.path
     val recent = remember(vm.chats.toList(), folderPath) {
         val inFolder = vm.chats.filter { it.folder == folderPath }
-        (if (folderPath != null && inFolder.isNotEmpty()) inFolder else vm.chats).take(4)
+        (if (folderPath != null && inFolder.isNotEmpty()) inFolder else vm.chats).take(3)
     }
     val entered = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entered.animateTo(1f, Motion.spring(0.52f, 0.92f)) }
+    val greeting = vm.userDisplayName?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        androidx.compose.ui.res.stringResource(moe.n4tsu.agyremote.R.string.home_greeting_named, it)
+    } ?: androidx.compose.ui.res.stringResource(moe.n4tsu.agyremote.R.string.home_greeting_generic)
+    val headline = androidx.compose.ui.res.stringResource(moe.n4tsu.agyremote.R.string.home_prompt_headline)
+    val greetingBrush = remember(c.primary) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(
+                moe.n4tsu.agyremote.ui.theme.Brand.sky,
+                c.primary,
+                moe.n4tsu.agyremote.ui.theme.Brand.violet,
+            )
+        )
+    }
     AnimatedVisibility(
         draftEmpty, modifier,
         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 40 },
         exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 40 },
     ) {
-        Column(Modifier.padding(start = 34.dp, end = 34.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (folder != null) {
-                val name = folder.name.ifEmpty { folder.path.substringAfterLast('/') }
-                val kind = folder.kind
+        Column(
+            Modifier.padding(start = 28.dp, end = 28.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            Column(
+                Modifier.graphicsLayer {
+                    val e = entered.value
+                    alpha = e
+                    translationY = (1f - e) * 14.dp.toPx()
+                },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(
-                    Modifier.graphicsLayer { alpha = entered.value }.plainClickable(onClick = onProject),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(folder.glyph(), null, Modifier.size(14.dp), tint = glyphTint(kind))
-                    Text(name, style = AppType.sans(14.5f, FontWeight.Medium, c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val label = folder.stackLabel
-                    if (!label.isNullOrEmpty()) {
-                        Text(label, style = AppType.sans(11f, FontWeight.Medium, c.onSurfaceMuted),
-                            modifier = Modifier.background(c.surfaceContainerHigh, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp))
+                    Icon(
+                        androidx.compose.material.icons.Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = c.primary,
+                    )
+                    Text(
+                        text = greeting,
+                        style = AppType.sans(20f, FontWeight.Medium).copy(brush = greetingBrush),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = headline,
+                    style = AppType.sans(30f, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
+                        lineHeight = androidx.compose.ui.unit.TextUnit(36f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        letterSpacing = androidx.compose.ui.unit.TextUnit(-0.4f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    ),
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(if (recent.isEmpty()) 1.15f else 0.7f))
+            if (recent.isNotEmpty()) {
+                Column(
+                    Modifier.padding(start = 6.dp, end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    recent.forEach { chat ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val down by interaction.collectIsPressedAsState()
+                        val press by animateFloatAsState(if (down) 1f else 0f, tween(140), label = "press")
+                        Row(
+                            Modifier.graphicsLayer {
+                                val e = entered.value
+                                alpha = e * (1f - 0.45f * press)
+                                val s = (0.96f + 0.04f * e) * (1f - 0.015f * press)
+                                scaleX = s; scaleY = s
+                                transformOrigin = TransformOrigin(0f, 1f)
+                                translationY = (1f - e) * 10.dp.toPx()
+                            }.clickable(interaction, null, role = Role.Button) { vm.openChat(chat.id) },
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Icon(Icons.Outlined.History, null, Modifier.size(20.dp), tint = c.onSurface.copy(alpha = 0.86f))
+                            Text(chat.title, style = AppType.sans(16.5f, color = c.onSurface.copy(alpha = 0.92f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
-            recent.forEach { chat ->
-                val interaction = remember { MutableInteractionSource() }
-                val down by interaction.collectIsPressedAsState()
-                val press by animateFloatAsState(if (down) 1f else 0f, tween(140), label = "press")
-                Row(
-                    Modifier.graphicsLayer {
-                        val e = entered.value
-                        alpha = e * (1f - 0.45f * press)
-                        val s = (0.96f + 0.04f * e) * (1f - 0.015f * press)
-                        scaleX = s; scaleY = s
-                        transformOrigin = TransformOrigin(0f, 1f)
-                        translationY = (1f - e) * 10.dp.toPx()
-                    }.clickable(interaction, null, role = Role.Button) { vm.openChat(chat.id) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(Icons.Outlined.History, null, Modifier.size(20.dp), tint = c.onSurface.copy(alpha = 0.86f))
-                    Text(chat.title, style = AppType.sans(16.5f, color = c.onSurface.copy(alpha = 0.92f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
         }
-    }
-}
-
-/** Tint for a project's glyph, by the same kind that picks the glyph. */
-@Composable
-private fun glyphTint(kind: String?): Color {
-    val c = LocalAppColors.current
-    return when (kind?.lowercase()) {
-        "swift" -> Color(0.94f, 0.32f, 0.22f)
-        "go" -> moe.n4tsu.agyremote.ui.theme.Brand.violet
-        "rust" -> c.warningAmber
-        "python" -> c.connectedGreen
-        "node" -> moe.n4tsu.agyremote.ui.theme.Brand.sky
-        else -> c.primary
     }
 }
 

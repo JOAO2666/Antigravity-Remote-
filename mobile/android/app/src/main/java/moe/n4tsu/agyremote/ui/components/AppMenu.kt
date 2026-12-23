@@ -148,8 +148,8 @@ fun AppMenuHost(modifier: Modifier = Modifier, base: Color = Color.Unspecified, 
     // platter refracts and blurs what is really behind it (the outer backdrop may be a plain surface).
     ProvideGlass(LocalHazeState.current) {
     val source = if (host.request != null) Modifier.glassSource() else Modifier
-    Box(modifier.onGloballyPositioned { host.origin = it.positionInRoot() }) {
-        Box(Modifier.matchParentSize().then(source)) {
+    Box(modifier.onGloballyPositioned { host.origin = it.positionInRoot() }, propagateMinConstraints = true) {
+        Box(source) {
             CompositionLocalProvider(LocalAppMenuHost provides host, LocalGlassBackdrop provides outer, content = content)
         }
         CompositionLocalProvider(LocalMenuBase provides menuBase) {

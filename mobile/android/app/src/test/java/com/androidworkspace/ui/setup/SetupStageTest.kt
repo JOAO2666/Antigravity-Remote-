@@ -163,4 +163,24 @@ class SetupStageTest {
             SetupViewModel.resolveFallbackInstalledEngine(baseState())
         )
     }
+
+    @Test
+    fun testAllowReconfigureKeepsCompletedSetupOnEngineSelect() {
+        val completed = baseState(
+            setupCompleted = true,
+            alpineInstalled = true,
+            selectedEngine = EngineType.AGY,
+            agyaInstalled = true,
+            hasAgyaAuth = true
+        )
+        assertEquals(SetupStage.COMPLETED, SetupViewModel.resolveStage(completed, allowReconfigure = false))
+        assertEquals(SetupStage.ENGINE_SELECT, SetupViewModel.resolveStage(completed, allowReconfigure = true))
+    }
+
+    @Test
+    fun testPreferEngineSelectSkipsInitialAlpineStep() {
+        val fresh = baseState(alpineInstalled = false)
+        assertEquals(SetupStage.ALPINE_SETUP, SetupViewModel.resolveStage(fresh, preferEngineSelect = false))
+        assertEquals(SetupStage.ENGINE_SELECT, SetupViewModel.resolveStage(fresh, preferEngineSelect = true))
+    }
 }

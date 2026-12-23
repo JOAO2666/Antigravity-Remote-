@@ -81,6 +81,8 @@ class ConnectorClient(private val transport: P2PTransport, val ticket: String) {
 
     suspend fun limits(refresh: Boolean) = decoded("limits.get", JSONObject().put("refresh", refresh), decode = Limits::from)
 
+    suspend fun models(refresh: Boolean) = decoded("models.refresh", JSONObject().put("refresh", refresh), decode = ModelsReply::from)
+
     suspend fun unregisterNotifications() = call("notifications.unregister").map { }
 
     /** `turn.start`: a stream of event frames (each has `event`), ending with turn.finished/stopped/failed. */
@@ -118,6 +120,7 @@ class ConnectorClient(private val transport: P2PTransport, val ticket: String) {
             "connector.info" -> 25_000
             "chat.open" -> 30_000
             "limits.get" -> 60_000
+            "models.refresh" -> 35_000
             "chat.set_option" -> 10_000
             "approval.answer" -> 5_000
             else -> 15_000

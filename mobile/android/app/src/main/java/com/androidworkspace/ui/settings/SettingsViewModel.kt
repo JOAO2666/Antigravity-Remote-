@@ -1140,7 +1140,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     if (!isAgyInstalled) {
                         _mcpServers.update { emptyList() }
                         _mcpStatusMessage.update {
-                            "Antigravity runtime is not installed. Switch tabs above to configure OpenCode or Codex MCP servers."
+                            com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                getApplication(),
+                                "Antigravity runtime is not installed. Switch tabs above to configure OpenCode or Codex MCP servers.",
+                                "O ambiente Antigravity não está instalado. Alterne as abas acima para configurar servidores MCP do OpenCode ou Codex."
+                            )
                         }
                         return@launch
                     }
@@ -1149,7 +1153,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     if (result.exitCode == 0) {
                         _mcpServers.update { parseMcpListOutput(result.stdout) }
                     } else {
-                        val err = result.stderr.ifBlank { result.stdout }.ifBlank { "Failed to list MCP servers (exit ${result.exitCode})" }
+                        val rawErr = result.stderr.ifBlank { result.stdout }
+                        val err = com.androidworkspace.runtime.DynamicModelRepository.sanitizeErrorText(rawErr)
+                            .ifBlank {
+                                com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                    getApplication(),
+                                    "Failed to list MCP servers (exit ${result.exitCode})",
+                                    "Falha ao listar servidores MCP (código ${result.exitCode})"
+                                )
+                            }
                         _mcpStatusMessage.update { err }
                     }
                 }
@@ -1157,7 +1169,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 throw e
             } catch (e: Exception) {
                 if (mcpLoadSeq.get() == seq) {
-                    _mcpStatusMessage.update { e.message ?: "Failed to list MCP servers" }
+                    val safeMsg = com.androidworkspace.runtime.DynamicModelRepository.sanitizeErrorText(e.message.orEmpty())
+                        .ifBlank {
+                            com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                getApplication(),
+                                "Failed to list MCP servers",
+                                "Falha ao listar servidores MCP"
+                            )
+                        }
+                    _mcpStatusMessage.update { safeMsg }
                 }
             } finally {
                 if (mcpLoadSeq.get() == seq) {
@@ -1523,15 +1543,30 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     refreshPluginConnectedState(parsed.map { it.name }.toSet())
                 } else {
                     refreshPluginConnectedState(_plugins.value.map { it.name }.toSet())
-                    _pluginStatusMessage.update {
-                        result.stderr.ifBlank { result.stdout }.ifBlank { "Failed to list plugins (exit ${result.exitCode})" }
-                    }
+                    val rawErr = result.stderr.ifBlank { result.stdout }
+                    val safeMsg = com.androidworkspace.runtime.DynamicModelRepository.sanitizeErrorText(rawErr)
+                        .ifBlank {
+                            com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                getApplication(),
+                                "Failed to list plugins (exit ${result.exitCode})",
+                                "Falha ao listar plugins (código ${result.exitCode})"
+                            )
+                        }
+                    _pluginStatusMessage.update { safeMsg }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (pluginsLoadSeq.get() == seq) {
-                    _pluginStatusMessage.update { e.message ?: "Failed to list plugins" }
+                    val safeMsg = com.androidworkspace.runtime.DynamicModelRepository.sanitizeErrorText(e.message.orEmpty())
+                        .ifBlank {
+                            com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                getApplication(),
+                                "Failed to list plugins",
+                                "Falha ao listar plugins"
+                            )
+                        }
+                    _pluginStatusMessage.update { safeMsg }
                 }
             } finally {
                 if (pluginsLoadSeq.get() == seq) {

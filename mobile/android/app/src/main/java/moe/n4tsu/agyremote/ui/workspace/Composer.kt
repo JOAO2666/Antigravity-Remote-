@@ -327,7 +327,7 @@ fun Composer(
                 ) { Icon(Icons.Outlined.Add, null, Modifier.size(24.dp), tint = c.onSurface.copy(alpha = 0.92f)) }
                 Box(Modifier.weight(1f).heightIn(min = 38.dp), contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) {
-                        val folder = vm.folderName
+                        val folder = vm.folderName?.takeUnless { vm.isLocalSelected && vm.isDefaultLocalFolder(it) }
                         Text(
                             if (folder != null) stringResource(R.string.ask_in_x, folder) else stringResource(R.string.ask_agy),
                             style = AppType.body.copy(color = c.onSurfaceVariant.copy(alpha = 0.88f)), maxLines = 1, overflow = TO.Ellipsis,

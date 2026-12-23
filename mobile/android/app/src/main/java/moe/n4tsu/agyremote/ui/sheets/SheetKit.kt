@@ -178,6 +178,14 @@ fun SheetBar(
                 height = 40.dp, surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f)) {
                 Text(stringResource(R.string.done), style = AppType.sans(16f, FontWeight.Medium, c.onSurface))
             }
+        } else if (onRefresh != null && (onBack != null || onClose != null)) {
+            GlassCircleButton(40.dp, { if (!refreshing) onRefresh() }, Modifier.align(Alignment.CenterEnd), contentDescription = stringResource(R.string.retry)) {
+                if (refreshing) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.primary)
+                } else {
+                    Icon(Icons.Filled.Refresh, null, Modifier.size(19.dp), tint = c.onSurface)
+                }
+            }
         }
     }
 }

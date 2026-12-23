@@ -407,4 +407,8 @@
     <string name="microphone_usage">Dictate prompts with your voice.</string>
     <string name="photos_usage">Choose photos and screenshots to attach to prompts.</string>
     <string name="speech_usage">Turn your speech into prompt text while dictating.</string>
+    <string name="home_greeting_named">Hello, %s</string>
+    <string name="home_greeting_generic">Hello</string>
+    <string name="home_prompt_headline">Any out-of-the-box ideas?</string>
+    <string name="updating_models">Updating models…</string>
 </resources>

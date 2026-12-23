@@ -98,6 +98,10 @@ fun SettingsSheet(
         val onModel = { hideThen?.invoke(onModel) ?: onModel() }
         val onComputers = { hideThen?.invoke(onComputers) ?: onComputers() }
         val onUsageAction = onUsage?.let { cb -> { hideThen?.invoke(cb) ?: cb() } }
+        val openToolAfterHide: (String) -> Unit = { t ->
+            val run: () -> Unit = { onDismiss(); onOpenTool?.invoke(t) }
+            hideThen?.invoke(run) ?: run()
+        }
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
         SheetPages(page, { it == "main" }) { shown -> when (shown) {
             "computer" -> ComputerPage(vm, onBack = { page = "main" }, onDone = onDismiss, onComputers = onComputers)
@@ -105,9 +109,9 @@ fun SettingsSheet(
             "reset" -> ResetPage(vm, onBack = { page = "main" }, onDone = onDismiss)
             "licenses" -> LicensesPage(onBack = { page = "main" })
             "notifications" -> NotificationsPage(vm, onBack = { page = "main" }, onDone = onDismiss, onExplainer = onNotificationsExplainer)
-            "local" -> LocalRuntimePage(vm, onBack = { page = "main" }, onOpenTool = { t -> onDismiss(); onOpenTool?.invoke(t) })
-            "voice" -> VoicePage(vm, onBack = { page = "main" }, onOpenVoice = { onDismiss(); onOpenTool?.invoke("voice") })
-            "ecosystem" -> EcosystemPage(onBack = { page = "main" }, onOpenTool = { t -> onDismiss(); onOpenTool?.invoke(t) })
+            "local" -> LocalRuntimePage(vm, onBack = { page = "main" }, onOpenTool = openToolAfterHide)
+            "voice" -> VoicePage(vm, onBack = { page = "main" }, onOpenVoice = { openToolAfterHide("voice") })
+            "ecosystem" -> EcosystemPage(onBack = { page = "main" }, onOpenTool = openToolAfterHide)
             else -> MainPage(vm, onDone = onDismiss, onModel = onModel, onUsage = onUsageAction, go = { page = it })
         } }
     }

@@ -465,12 +465,16 @@ fun LocalToolsOverlay(
                 LocalRuntimeSetupScreen(
                     viewModel = setupVm,
                     embeddedInGlassShell = true,
+                    allowReconfigure = true,
+                    preferEngineSelect = true,
                     onSetupComplete = {
                         vm.appSettings.setSetupCompleted(true)
                         settingsVm.refreshInstallStatus()
                         settingsVm.refreshOpenCodeStatus()
                         vm.enableLocalMode(selectNow = true)
                         vm.refreshLocalState()
+                        vm.refreshLocalAccountProfile(forceNetwork = true)
+                        vm.refreshModels(force = true)
                         onScreenChange(null)
                     },
                     onOpenTerminal = { onScreenChange(LocalToolScreen.TERMINAL) },
@@ -500,6 +504,14 @@ fun LocalToolsOverlay(
                     },
                     onOpenAlpineCommand = { cmd ->
                         terminalVm.launchAlpineCommand(cmd)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                    onStartOpenCodeBrowserSignIn = {
+                        terminalVm.launchAlpineCommand(AlpineQuickCommand.OPENCODE_AUTH_LOGIN)
+                        onScreenChange(LocalToolScreen.TERMINAL)
+                    },
+                    onStartCodexBrowserSignIn = {
+                        terminalVm.launchAlpineCommand(AlpineQuickCommand.CODEX_LOGIN)
                         onScreenChange(LocalToolScreen.TERMINAL)
                     },
                     onSwitchToChatWithPill = { msg ->
@@ -742,6 +754,8 @@ fun LocalToolsOverlay(
                     onSubmitCode = { code -> streamManager.submitAuthCode(code) },
                     onDismiss = {
                         streamManager.dismissAuth()
+                        vm.refreshLocalAccountProfile(forceNetwork = true)
+                        vm.refreshModels(force = false)
                         onSheetChange(null)
                     },
                     onRegenerateLink = {

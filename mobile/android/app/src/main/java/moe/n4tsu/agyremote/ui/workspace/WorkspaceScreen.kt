@@ -302,7 +302,7 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
     }
 
     when (sheet) {
-        Sheet.MODEL -> ModelPickerSheet(vm) { sheet = null }
+        Sheet.MODEL -> ModelPickerSheet(vm, onSignIn = { vm.requestLocalSignIn() }) { sheet = null }
         Sheet.USAGE -> UsageSheet(vm, onSignIn = { vm.requestLocalSignIn() }) { sheet = null }
         Sheet.ADD -> AddSheet(vm, composer, onOpenTool = openTool) { sheet = null }
         Sheet.SETTINGS -> SettingsSheet(vm, onDismiss = { sheet = null }, onModel = { sheet = Sheet.MODEL }, onComputers = { sheet = Sheet.COMPUTERS }, onNotificationsExplainer = { sheet = Sheet.NOTIFICATIONS }, onOpenTool = openTool, onUsage = { sheet = Sheet.USAGE })
@@ -427,7 +427,18 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
             when {
                 waiting -> {}
                 showEmpty -> Box(Modifier.fillMaxSize()) {
-                    ZeroStateView(vm, composer.value.text.isBlank(), onProject = onMenu, modifier = Modifier.align(Alignment.BottomCenter).readableWidth().padding(bottom = with(density) { composerHeight.toDp() } + 6.dp))
+                    ZeroStateView(
+                        vm,
+                        composer.value.text.isBlank(),
+                        onProject = onMenu,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .readableWidth()
+                            .padding(
+                                top = statusTop + Metrics.HEADER_HEIGHT.dp,
+                                bottom = with(density) { composerHeight.toDp() } + 8.dp,
+                            ),
+                    )
                 }
                 vm.unreadableReason != null && vm.messages.isEmpty() -> UnavailableHistory(cliUnsaved = vm.unreadableReason == "cli_unsaved")
                 vm.loadingChat && vm.messages.isEmpty() -> CenterStatus(vm.indicatorStyle, stringResource(R.string.loading_chat))

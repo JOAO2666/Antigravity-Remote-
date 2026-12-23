@@ -251,6 +251,7 @@ fun SetupScreen(vm: WorkspaceViewModel) {
                             .plainClickable {
                                 Haptics.press(context)
                                 vm.enableLocalMode(selectNow = true)
+                                vm.requestLocalSetup()
                                 vm.completeOnboarding()
                             }
                             .padding(horizontal = 18.dp),

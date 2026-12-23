@@ -86,12 +86,16 @@ internal data class SetupDiskState(
 class SetupViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        internal fun resolveStage(state: SetupDiskState): SetupStage {
+        internal fun resolveStage(
+            state: SetupDiskState,
+            allowReconfigure: Boolean = false,
+            preferEngineSelect: Boolean = false
+        ): SetupStage {
             if (state.setupCompleted && state.anyEngineInstalled) {
-                return SetupStage.COMPLETED
+                return if (allowReconfigure) SetupStage.ENGINE_SELECT else SetupStage.COMPLETED
             }
             if (!state.alpineInstalled) {
-                return SetupStage.ALPINE_SETUP
+                return if (preferEngineSelect) SetupStage.ENGINE_SELECT else SetupStage.ALPINE_SETUP
             }
             if (!state.isSelectedEngineInstalled()) {
                 return SetupStage.ENGINE_SELECT
@@ -263,7 +267,10 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
      * Re-synchronizes setup stage when SetupScreen enters composition or resumes
      * (e.g., after /logout, Thin-APK upgrade, or returning from Terminal login).
      */
-    suspend fun syncStageOnEntry() {
+    suspend fun syncStageOnEntry(
+        allowReconfigure: Boolean = false,
+        preferEngineSelect: Boolean = false
+    ) {
         initJob.join()
         stageSyncMutex.withLock {
             refreshBatteryOptimizationStatus()
@@ -276,11 +283,18 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            val resolved = resolveStage(disk)
-            // Keep user on ENGINE_SELECT if they explicitly navigated back to switch/install engines,
-            // as long as Alpine is installed or skipped.
+            val resolved = resolveStage(
+                state = disk,
+                allowReconfigure = allowReconfigure,
+                preferEngineSelect = preferEngineSelect
+            )
+            // Keep user on ENGINE_SELECT if they explicitly navigated back or opened in reconfigure mode.
             val current = _currentStage.value
             val targetStage = if (
+                allowReconfigure && resolved == SetupStage.ENGINE_SELECT
+            ) {
+                SetupStage.ENGINE_SELECT
+            } else if (
                 current == SetupStage.ENGINE_SELECT &&
                 resolved != SetupStage.ALPINE_SETUP &&
                 resolved != SetupStage.COMPLETED
@@ -384,6 +398,23 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun installAgyaInternal(): Boolean {
         if (isCheckingEngine.value || isDownloadingEngine.value) return false
         _engineDownloadError.value = null
+        if (!withContext(Dispatchers.IO) { alpineManager.isInstalled() }) {
+            logger.logProcess("SETUP_ENGINE", "Alpine missing before Agya install; installing Micro Linux first...")
+            val alpineRes = alpineManager.install()
+            if (alpineRes.isFailure) {
+                val msg = alpineRes.exceptionOrNull()?.message ?: "Failed to install Micro Linux environment"
+                logger.logError("SETUP_ENGINE", "Alpine install failed before Agya: $msg", alpineRes.exceptionOrNull())
+                _engineDownloadError.value = msg
+                return false
+            }
+            appSettings.setAlpineInstalled(true)
+            appSettings.setUseAlpineEnvironment(true)
+            withContext(Dispatchers.IO) {
+                runCatching { EnvironmentBootstrapper(getApplication()).setupFilesystem() }
+                alpineManager.deployMuslBridgingLayer()
+                alpineManager.syncAlpineBinaries()
+            }
+        }
         logger.logProcess("SETUP_ENGINE", "Starting Agya engine download...")
         val result = engineUpdateManager.ensureEngineInstalled()
         return result.fold(
@@ -447,16 +478,13 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
             if (!disk.isSelectedEngineInstalled()) {
                 return@launch
             }
-            if (disk.setupCompleted) {
-                _currentStage.value = SetupStage.COMPLETED
-                onStageEntered(SetupStage.COMPLETED)
-                return@launch
-            }
-            val next = if (disk.hasAuthForSelectedEngine()) {
+            val next = if (!disk.hasAuthForSelectedEngine()) {
+                SetupStage.AUTH_LOGIN
+            } else if (disk.setupCompleted) {
+                SetupStage.COMPLETED
+            } else {
                 authStepSatisfied = true
                 SetupStage.BATTERY_OPTIMIZATION
-            } else {
-                SetupStage.AUTH_LOGIN
             }
             _currentStage.value = next
             onStageEntered(next)

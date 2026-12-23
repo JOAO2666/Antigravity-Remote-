@@ -407,4 +407,8 @@
     <string name="microphone_usage">Dite prompts usando sua voz.</string>
     <string name="photos_usage">Escolha fotos e capturas de tela para anexar aos prompts.</string>
     <string name="speech_usage">Transforma sua fala em texto do prompt durante o ditado.</string>
+    <string name="home_greeting_named">Olá, %s</string>
+    <string name="home_greeting_generic">Olá</string>
+    <string name="home_prompt_headline">Alguma sugestão fora da caixa?</string>
+    <string name="updating_models">Atualizando modelos…</string>
 </resources>

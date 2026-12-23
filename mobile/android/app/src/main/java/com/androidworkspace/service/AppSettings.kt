@@ -175,6 +175,16 @@ class AppSettings(private val context: Context) {
     )
     val customInstructionsText: StateFlow<String> = _customInstructionsText.asStateFlow()
 
+    private val _userDisplayName = MutableStateFlow(
+        prefs.getString(KEY_USER_DISPLAY_NAME, null)?.trim()?.ifBlank { null }
+    )
+    val userDisplayName: StateFlow<String?> = _userDisplayName.asStateFlow()
+
+    private val _userAccountEmail = MutableStateFlow(
+        prefs.getString(KEY_USER_ACCOUNT_EMAIL, null)?.trim()?.ifBlank { null }
+    )
+    val userAccountEmail: StateFlow<String?> = _userAccountEmail.asStateFlow()
+
     fun setModel(model: String) {
         val old = _selectedModel.value
         prefs.edit().putString(KEY_MODEL, model).apply()
@@ -394,6 +404,26 @@ class AppSettings(private val context: Context) {
         ChatLogger.getInstance(context).logSettings("RESET_CUSTOM_INSTRUCTIONS", "len=${defaultText.length}")
     }
 
+    fun setUserAccountProfile(displayName: String?, email: String?) {
+        val cleanName = displayName?.trim()?.ifBlank { null }
+        val cleanEmail = email?.trim()?.ifBlank { null }
+        prefs.edit().apply {
+            if (cleanName != null) putString(KEY_USER_DISPLAY_NAME, cleanName) else remove(KEY_USER_DISPLAY_NAME)
+            if (cleanEmail != null) putString(KEY_USER_ACCOUNT_EMAIL, cleanEmail) else remove(KEY_USER_ACCOUNT_EMAIL)
+        }.apply()
+        _userDisplayName.value = cleanName
+        _userAccountEmail.value = cleanEmail
+    }
+
+    fun clearUserAccountProfile() {
+        prefs.edit()
+            .remove(KEY_USER_DISPLAY_NAME)
+            .remove(KEY_USER_ACCOUNT_EMAIL)
+            .apply()
+        _userDisplayName.value = null
+        _userAccountEmail.value = null
+    }
+
     fun modelForEngine(engine: EngineType): String = when (engine) {
         EngineType.AGY -> _selectedModel.value
         EngineType.OPENCODE -> _openCodeModel.value
@@ -434,6 +464,8 @@ class AppSettings(private val context: Context) {
         private const val KEY_APP_LANGUAGE = "pref_app_language"
         private const val KEY_CUSTOM_INSTRUCTIONS_ENABLED = "pref_custom_instructions_enabled"
         private const val KEY_CUSTOM_INSTRUCTIONS_TEXT = "pref_custom_instructions_text"
+        private const val KEY_USER_DISPLAY_NAME = "pref_user_display_name"
+        private const val KEY_USER_ACCOUNT_EMAIL = "pref_user_account_email"
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"

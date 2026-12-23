@@ -105,8 +105,29 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     private val ttsPlayer by lazy { StreamingTtsPlayer(app) }
     var localSetupRequested by mutableStateOf(false); private set
     var localAuthRequested by mutableStateOf(false); private set
+    fun requestLocalSetup() { localSetupRequested = true }
     fun consumeLocalSetupRequest() { localSetupRequested = false }
     fun consumeLocalAuthRequest() { localAuthRequested = false }
+    var userDisplayName by mutableStateOf(appSettings.userDisplayName.value); private set
+    fun isDefaultLocalFolder(name: String?): Boolean =
+        name.isNullOrBlank() || name.equals("Default Home", ignoreCase = true) || name.equals("home", ignoreCase = true)
+    fun refreshLocalAccountProfile(forceNetwork: Boolean = false) {
+        viewModelScope.launch {
+            val hasCreds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val home = java.io.File(ctx.filesDir, "home")
+                    com.androidworkspace.runtime.AuthManager(ctx).hasSavedCredentials(home)
+                }.getOrDefault(false)
+            }
+            val allowNet = forceNetwork || (hasCreds && userDisplayName.isNullOrBlank())
+            val profile = runCatching {
+                com.androidworkspace.runtime.AccountProfileResolver.resolve(ctx, allowNetwork = allowNet)
+            }.getOrNull()
+            val resolved = profile?.displayName?.trim()?.ifBlank { null }
+                ?: appSettings.userDisplayName.value
+            if (resolved != userDisplayName) userDisplayName = resolved
+        }
+    }
     var onLocalSlashCommand: ((String) -> Boolean)? = null
     data class QueuedChatPrompt(val id: String, val text: String, val attachments: List<Attachment>)
     val queuedMessages = mutableStateListOf<QueuedChatPrompt>()
@@ -220,6 +241,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { sync(local.id, full = true) }
     }
     fun refreshLocalState() {
+        refreshLocalAccountProfile()
         devices.firstOrNull { it.isLocal }?.let { d ->
             viewModelScope.launch { sync(d.id, full = true) }
         }
@@ -548,6 +570,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         transport.setRelayAllowed(relayAllowed)
         installPushHooks()
         registerNetworkCallback(app)
+        refreshLocalAccountProfile()
         if (devices.isNotEmpty()) viewModelScope.launch { syncAllNow() }
     }
 
@@ -747,6 +770,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         applyChats(list.value, deviceId)
         if (deviceId == selectedDevice?.id) {
             if (info != null) applyMeta(info, deviceId)
+            if (start.isLocal) refreshLocalAccountProfile()
             refreshQuota(false)
         }
         refreshVersionIssue()
@@ -1295,7 +1319,53 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     var quotaLoading by mutableStateOf(false); private set
     var quotaError by mutableStateOf<String?>(null); private set
     var quotaNeedsAuth by mutableStateOf(false); private set
+    var modelsLoading by mutableStateOf(false); private set
+    var modelsError by mutableStateOf<String?>(null); private set
+    var modelsNeedsAuth by mutableStateOf(false); private set
     private var quotaDismissals by mutableStateOf(store.quotaDismissals)
+
+    /** Refreshes available models from the active local engine or paired remote connector. */
+    fun refreshModels(force: Boolean = true) {
+        val d = selectedDevice ?: return
+        if (modelsLoading) return
+        modelsLoading = true
+        if (force) modelsError = null
+        viewModelScope.launch {
+            try {
+                if (d.isLocal) {
+                    when (val r = client(d).models(force)) {
+                        is Result.Ok -> {
+                            modelsNeedsAuth = r.value.needsAuth
+                            modelsError = r.value.error
+                            if (r.value.models.isNotEmpty() && r.value.models != models) {
+                                models = r.value.models
+                            }
+                            val defs = r.value.defaults
+                            if (models.isNotEmpty() && models.none { it.id == selectedModelId }) {
+                                setModel(models.firstOrNull { it.id == defs.model }?.id ?: models[0].id)
+                            }
+                            validateEffort(defs.effort)
+                            if (limits == null && !r.value.needsAuth) refreshQuota(false)
+                        }
+                        is Result.Err -> {
+                            modelsNeedsAuth = false
+                            modelsError = Texts.error(ctx, r.error.code, r.error.message)
+                        }
+                    }
+                } else {
+                    val ok = sync(d.id, full = true)
+                    if (!ok) {
+                        modelsError = runtime(d.id).error
+                    } else {
+                        modelsNeedsAuth = false
+                        modelsError = null
+                    }
+                }
+            } finally {
+                modelsLoading = false
+            }
+        }
+    }
 
     /** Aggregated per-turn token counts across the currently displayed chat. */
     val activeChatTokens: moe.n4tsu.agyremote.net.TurnTokens?

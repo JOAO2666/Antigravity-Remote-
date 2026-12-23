@@ -164,6 +164,52 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     }
                     buildLimits().let { l -> l.keys().forEach { out.put(it, l.get(it)) } }
                 }
+                "models.refresh" -> {
+                    val force = params.optBoolean("refresh", false)
+                    val engine = appSettings.selectedEngine.value
+                    when (engine) {
+                        EngineType.AGY -> if (glibcManager.isEngineInstalled()) {
+                            runCatching {
+                                withTimeoutOrNull(timeoutMs.toLong().coerceAtMost(28_000L)) {
+                                    modelRepo.refreshModelsAndQuota(forceRefresh = force)
+                                }
+                            }
+                        }
+                        EngineType.OPENCODE -> if (openCodeInstallManager.isInstalled()) {
+                            runCatching {
+                                withTimeoutOrNull(timeoutMs.toLong().coerceAtMost(28_000L)) {
+                                    openCodeModelRepo.refreshModels(forceRefresh = force)
+                                }
+                            }
+                        }
+                        EngineType.CODEX -> Unit
+                    }
+                    out.put("models", buildModelsJson(engine))
+                    out.put("defaults", currentOptionsJson())
+                    val rawErr = when (engine) {
+                        EngineType.AGY -> modelRepo.lastError.value
+                        EngineType.OPENCODE -> openCodeModelRepo.lastError.value
+                        EngineType.CODEX -> null
+                    }
+                    val needsAuth = engine == EngineType.AGY &&
+                        (rawErr == DynamicModelRepository.QUOTA_ERR_AUTH_REQUIRED ||
+                            !authManager.hasSavedCredentials(bootstrapper.homeDir))
+                    out.put("needsAuth", needsAuth)
+                    val displayErr = when {
+                        needsAuth -> null
+                        rawErr == DynamicModelRepository.QUOTA_ERR_NOT_INSTALLED ->
+                            AppLocalization.tr(
+                                appContext,
+                                "Install Antigravity in Local Setup to load models.",
+                                "Instale o Antigravity na Configuração Local para carregar os modelos."
+                            )
+                        !rawErr.isNullOrBlank() -> DynamicModelRepository.sanitizeErrorText(rawErr)
+                        else -> null
+                    }
+                    if (!displayErr.isNullOrBlank()) {
+                        out.put("error", displayErr)
+                    }
+                }
                 "notifications.register", "notifications.unregister" -> {
                     // Local mode does not use remote FCM push relay.
                 }
@@ -486,6 +532,15 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             )
         }
 
+        when (engine) {
+            EngineType.AGY -> if (glibcManager.isEngineInstalled() && authManager.hasSavedCredentials(bootstrapper.homeDir)) {
+                streamScope.launch { runCatching { modelRepo.refreshModelsAndQuota(forceRefresh = false) } }
+            }
+            EngineType.OPENCODE -> if (openCodeInstallManager.isInstalled()) {
+                streamScope.launch { runCatching { openCodeModelRepo.refreshModels(forceRefresh = false) } }
+            }
+            EngineType.CODEX -> Unit
+        }
         val modelsArr = buildModelsJson(engine)
         val modesArr = JSONArray(
             listOf(
@@ -558,21 +613,36 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             .put("_p2p", JSONObject().put("rtt_ms", 0).put("transport", "local"))
     }
 
+    private fun effortLabel(id: String): String = when (id.lowercase()) {
+        "low" -> "Low"
+        "medium" -> "Medium"
+        "high" -> "High"
+        "xhigh" -> "XHigh"
+        "max" -> "Max"
+        else -> id.replaceFirstChar { it.uppercase() }
+    }
+
     private fun buildModelsJson(engine: EngineType): JSONArray {
-        val efforts = JSONArray(
-            listOf("low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "XHigh")
-                .map { (id, name) -> JSONObject().put("id", id).put("name", name) }
+        val defaultEfforts = JSONArray(
+            listOf("low", "medium", "high", "xhigh")
+                .map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) }
         )
         val arr = JSONArray()
         when (engine) {
             EngineType.AGY -> {
                 val list = modelRepo.availableModels.value.ifEmpty { DynamicModelRepository.STATIC_FALLBACK_MODELS }
                 for (m in list) {
+                    val tiers = DynamicModelRepository.supportedEffortTiers(m.id)
+                    val modelEfforts = if (tiers.size > 1) {
+                        JSONArray(tiers.map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) })
+                    } else {
+                        JSONArray()
+                    }
                     arr.put(
                         JSONObject()
                             .put("id", m.id)
                             .put("name", m.displayName)
-                            .put("efforts", efforts)
+                            .put("efforts", modelEfforts)
                     )
                 }
             }
@@ -599,7 +669,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     "gpt-4.1" to "GPT-4.1",
                 )
                 for ((id, name) in codexModels) {
-                    arr.put(JSONObject().put("id", id).put("name", name).put("efforts", efforts))
+                    arr.put(JSONObject().put("id", id).put("name", name).put("efforts", defaultEfforts))
                 }
             }
         }
