@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.androidworkspace.chat.StreamJsonManager
+import com.androidworkspace.runtime.AuthManager
 import com.androidworkspace.runtime.CodexAuthManager
+import com.androidworkspace.runtime.EnvironmentBootstrapper
 import com.androidworkspace.runtime.OpenCodeAuthManager
 import com.androidworkspace.ui.chat.ArtifactsSheet
 import com.androidworkspace.ui.chat.AuthBottomSheet
@@ -58,7 +60,6 @@ import com.androidworkspace.ui.settings.EcosystemConfigSheet
 import com.androidworkspace.ui.settings.McpServersSheet
 import com.androidworkspace.ui.settings.MultiEngineScreen
 import com.androidworkspace.ui.settings.OpenCodeLoginScreen
-import com.androidworkspace.ui.settings.PluginAuthModalSheet
 import com.androidworkspace.ui.settings.PluginsSheet
 import com.androidworkspace.ui.settings.SettingsViewModel
 import com.androidworkspace.ui.setup.SetupScreen as LocalRuntimeSetupScreen
@@ -75,6 +76,7 @@ import com.androidworkspace.ui.workspaces.WorkspacesViewModel
 import com.androidworkspace.widget.WidgetDeepLinkRouter
 import com.androidworkspace.widget.WidgetRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.n4tsu.agyremote.R
@@ -159,7 +161,8 @@ fun LocalToolsOverlay(
     val authEvent by streamManager.authEvent.collectAsState()
     val activeWorkspace by vm.appSettings.activeWorkspace.collectAsState()
     val liveVoiceState by chatVm.liveVoiceState.collectAsState()
-    val pluginAuthPhase by settingsVm.pluginAuthPhase.collectAsState()
+    val streamConversationId by streamManager.conversationId.collectAsState()
+    val streamMessages by streamManager.messages.collectAsState()
     val pendingWidgetReq by WidgetDeepLinkRouter.pendingRequest.collectAsState()
     val codexInstallState by chatVm.codexInstallState.collectAsState()
     val openCodeInstallState by chatVm.openCodeInstallState.collectAsState()
@@ -168,12 +171,56 @@ fun LocalToolsOverlay(
 
     var codexAuthPreview by remember { mutableStateOf<String?>(null) }
     var openCodeAuthEntries by remember { mutableStateOf<List<com.androidworkspace.runtime.OpenCodeAuthEntry>>(emptyList()) }
+    var wasLiveVoiceActive by remember { mutableStateOf(false) }
+    var lastVoiceMsgCount by remember { mutableStateOf(-1) }
+
+    fun prepareAndStartLiveVoice() {
+        scope.launch {
+            if (!vm.isLocalSelected) {
+                vm.enableLocalMode(selectNow = true)
+            }
+            val hasCreds = withContext(Dispatchers.IO) {
+                runCatching {
+                    val home = EnvironmentBootstrapper(context).homeDir
+                    AuthManager(context).hasSavedCredentials(home)
+                }.getOrDefault(false)
+            }
+            if (!hasCreds) {
+                vm.toast(
+                    AppLocalization.tr(
+                        context,
+                        "Sign in to Antigravity to use Live Voice",
+                        "Faça login no Antigravity para usar Voz ao Vivo",
+                    )
+                )
+                withContext(Dispatchers.IO) {
+                    runCatching { streamManager.triggerAuthProbe() }
+                }
+                onSheetChange(LocalToolSheet.LOCAL_AUTH)
+                return@launch
+            }
+            if (streamManager.isGenerating.value) {
+                streamManager.stopSession()
+                delay(250L)
+            }
+            val activeId = vm.currentChatId
+            vm.appSettings.setTargetConversation(activeId)
+            withContext(Dispatchers.IO) {
+                if (activeId != null && streamManager.conversationId.value != activeId) {
+                    streamManager.switchConversation(activeId)
+                } else if (activeId == null && streamManager.conversationId.value != null) {
+                    streamManager.resetConversationSession()
+                }
+            }
+            chatVm.startLiveVoice()
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            chatVm.startLiveVoice()
+            prepareAndStartLiveVoice()
         } else {
             vm.toast(
                 AppLocalization.tr(
@@ -216,9 +263,32 @@ fun LocalToolsOverlay(
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            chatVm.startLiveVoice()
+            prepareAndStartLiveVoice()
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(liveVoiceState.isActive, liveVoiceState.isMinimized, streamConversationId) {
+        val convId = streamConversationId ?: vm.appSettings.targetConversationId.value
+        if (wasLiveVoiceActive && !liveVoiceState.isActive) {
+            vm.syncLocalConversation(convId, openIfIdle = true)
+            lastVoiceMsgCount = -1
+        } else if (liveVoiceState.isActive && liveVoiceState.isMinimized && !convId.isNullOrBlank()) {
+            vm.syncLocalConversation(convId, openIfIdle = true)
+        }
+        wasLiveVoiceActive = liveVoiceState.isActive
+    }
+
+    LaunchedEffect(liveVoiceState.isActive, streamMessages.size, streamConversationId) {
+        if (!liveVoiceState.isActive) return@LaunchedEffect
+        val count = streamMessages.size
+        if (count != lastVoiceMsgCount) {
+            lastVoiceMsgCount = count
+            val convId = streamConversationId ?: vm.appSettings.targetConversationId.value
+            if (!convId.isNullOrBlank()) {
+                vm.syncLocalConversation(convId, openIfIdle = true)
+            }
         }
     }
 
@@ -683,18 +753,6 @@ fun LocalToolsOverlay(
         null -> Unit
     }
 
-    // Plugin auth sheet whenever an interactive plugin login is active.
-    PluginAuthModalSheet(
-        phase = pluginAuthPhase,
-        onSubmitCode = { code -> settingsVm.submitPluginAuthCode(code) },
-        onRetry = null,
-        onOpenTerminalFallback = {
-            settingsVm.dismissPluginAuth()
-            onScreenChange(LocalToolScreen.TERMINAL)
-        },
-        onDismiss = { settingsVm.dismissPluginAuth() },
-    )
-
     // Live Voice full-screen overlay or floating dock pill.
     if (liveVoiceState.isActive && !liveVoiceState.isMinimized) {
         LiveVoiceOverlay(
@@ -704,7 +762,7 @@ fun LocalToolsOverlay(
             onSelectRoute = { route -> chatVm.selectLiveVoiceRoute(route) },
             onToggleHandsFreeDuplex = { chatVm.toggleLiveVoiceHandsFree() },
             onToggleNarrateTools = { chatVm.toggleLiveVoiceNarrateTools() },
-            onRetryStart = { chatVm.startLiveVoice() },
+            onRetryStart = { launchLiveVoice() },
             onMinimize = { chatVm.minimizeLiveVoice() },
             onEndSession = { chatVm.stopLiveVoice() },
             onRequestOverlayPermission = {

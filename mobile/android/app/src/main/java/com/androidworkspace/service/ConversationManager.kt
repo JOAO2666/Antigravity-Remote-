@@ -340,10 +340,28 @@ class ConversationManager(private val context: Context) {
                                     if (content.isNotBlank()) {
                                         val trimmedContent = content.trim()
                                         val lastMsg = messages.lastOrNull()
+                                        val parsedDuration = obj.optDouble("duration_seconds", 0.0)
+                                            .takeIf { !it.isNaN() && it > 0.0 } ?: 0.0
+                                        val parsedUsage = obj.optJSONObject("usage")?.let { u ->
+                                            val input = u.optInt("input_tokens", 0).coerceAtLeast(0)
+                                            val output = u.optInt("output_tokens", 0).coerceAtLeast(0)
+                                            val thinking = u.optInt("thinking_tokens", 0).coerceAtLeast(0)
+                                            val total = u.optInt("total_tokens", 0).coerceAtLeast(0)
+                                            if (input > 0 || output > 0 || thinking > 0 || total > 0) {
+                                                com.androidworkspace.model.TokenUsage(input, output, thinking, total)
+                                            } else null
+                                        }
 
                                         if (lastMsg is ChatMessage.Agent) {
                                             val lastContent = lastMsg.content.trim()
                                             if (trimmedContent == lastContent || lastContent.contains(trimmedContent)) {
+                                                if (parsedDuration > 0.0 || parsedUsage != null) {
+                                                    val lastIdx = messages.size - 1
+                                                    messages[lastIdx] = lastMsg.copy(
+                                                        durationSeconds = if (parsedDuration > 0.0) parsedDuration else lastMsg.durationSeconds,
+                                                        usage = parsedUsage ?: lastMsg.usage
+                                                    )
+                                                }
                                                 // Already captured by previous agent message or superset
                                                 continue
                                             } else if (trimmedContent.contains(lastContent)) {
@@ -353,7 +371,9 @@ class ConversationManager(private val context: Context) {
                                                 messages[lastIdx] = ChatMessage.Agent(
                                                     id = lastMsg.id,
                                                     content = trimmedContent,
-                                                    isStreaming = false
+                                                    isStreaming = false,
+                                                    durationSeconds = if (parsedDuration > 0.0) parsedDuration else lastMsg.durationSeconds,
+                                                    usage = parsedUsage ?: lastMsg.usage
                                                 )
                                                 continue
                                             }
@@ -363,7 +383,9 @@ class ConversationManager(private val context: Context) {
                                             ChatMessage.Agent(
                                                 id = allocateUniqueId("agent-$stepIndex"),
                                                 content = trimmedContent,
-                                                isStreaming = false
+                                                isStreaming = false,
+                                                durationSeconds = parsedDuration,
+                                                usage = parsedUsage
                                             )
                                         )
                                     }

@@ -352,8 +352,13 @@ private fun AgentMessage(m: Message, indicator: IndicatorStyle, onAnswer: (Appro
             }
         }
         if (m.live) LiveStatusLine(m, indicator)
-        else m.seconds?.let { Text(stringResource(R.string.worked_for_x, durationText(it)), style = AppType.sans(13f, color = LocalAppColors.current.onSurfaceMuted)) }
-        if (!m.live && m.text.isNotEmpty()) MessageActions(m.text) { onRetry(m) }
+        else if (m.text.isNotEmpty() || m.seconds != null || m.tokens?.hasAny == true) {
+            TurnMetricsFooter(
+                seconds = m.seconds,
+                tokens = m.tokens,
+                actions = if (m.text.isNotEmpty()) { { MessageActions(m.text) { onRetry(m) } } } else null,
+            )
+        }
     }
 }
 

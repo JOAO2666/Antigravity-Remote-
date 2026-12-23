@@ -2,6 +2,7 @@ package com.androidworkspace.runtime
 
 import android.content.Context
 import android.system.Os
+import com.androidworkspace.service.AgySessionService
 import com.androidworkspace.service.ChatLogger
 import com.androidworkspace.ui.i18n.AppLocalization
 import kotlinx.coroutines.CoroutineScope
@@ -122,6 +123,16 @@ class PluginAuthPtyManager(context: Context) {
 
     @Volatile
     private var mcpAuthTriggered = false
+
+    @Volatile
+    private var activeWatchCheck: (() -> Boolean)? = null
+
+    private val lastStartupConfirmAtMs = AtomicLong(0L)
+
+    fun recheckOnAppResume() {
+        val check = activeWatchCheck ?: return
+        runCatching { check() }
+    }
 
     fun resetToIdle() {
         terminate()
@@ -412,6 +423,8 @@ class PluginAuthPtyManager(context: Context) {
         automationJob = null
         val sess = activeSession
         activeSession = null
+        activeWatchCheck = null
+        runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
         if (sess != null) {
             runCatching { sess.terminate(gracePeriodMs = 400L) }
         }
@@ -724,6 +737,10 @@ class PluginAuthPtyManager(context: Context) {
             return
         }
 
+        if (!slashCommandSent && maybeConfirmStartupPrompt(cleaned)) {
+            return
+        }
+
         val lower = cleaned.lowercase(Locale.ROOT)
 
         if (!slashCommandSent &&
@@ -911,6 +928,10 @@ class PluginAuthPtyManager(context: Context) {
             return
         }
 
+        if (!slashCommandSent && maybeConfirmStartupPrompt(cleaned)) {
+            return
+        }
+
         val lower = cleaned.lowercase(Locale.ROOT)
         if (!slashCommandSent &&
             (lower.contains("type a message") || lower.contains("shortcuts") || lower.contains("? for help") ||
@@ -1029,6 +1050,8 @@ class PluginAuthPtyManager(context: Context) {
             }
 
             activeSession = session
+            activeWatchCheck = onWatchTick
+            runCatching { AgySessionService.registerSession(appContext, PLUGIN_AUTH_SESSION_ID, "Plugin Sign-In") }
 
             outputJob = scope.launch(Dispatchers.IO) {
                 session.outputFlow.collect { chunk ->
@@ -1186,8 +1209,19 @@ class PluginAuthPtyManager(context: Context) {
         }
     }
 
+    private fun maybeConfirmStartupPrompt(cleaned: String): Boolean {
+        if (!needsStartupPromptConfirm(cleaned)) return false
+        val now = System.currentTimeMillis()
+        val last = lastStartupConfirmAtMs.get()
+        if (now - last < 1500L) return false
+        if (!lastStartupConfirmAtMs.compareAndSet(last, now)) return false
+        activeSession?.write("\r")
+        return true
+    }
+
     private fun emitCompleted(generation: Long, pluginId: String, pluginName: String, message: String) {
         submitJob?.cancel()
+        runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
         if (generationCounter.get() == generation) {
             _phase.value = PluginAuthPhase.Completed(pluginId, pluginName, message)
         }
@@ -1195,6 +1229,7 @@ class PluginAuthPtyManager(context: Context) {
 
     private fun emitError(generation: Long, pluginId: String, pluginName: String, message: String) {
         submitJob?.cancel()
+        runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
         if (generationCounter.get() == generation) {
             _phase.value = PluginAuthPhase.Error(pluginId, pluginName, message)
         }
@@ -1246,6 +1281,17 @@ class PluginAuthPtyManager(context: Context) {
     }
 
     companion object {
+        private const val PLUGIN_AUTH_SESSION_ID = "plugin_auth_session"
+
+        internal fun needsStartupPromptConfirm(cleaned: String): Boolean {
+            val lower = cleaned.lowercase(Locale.ROOT)
+            return lower.contains("terms of service") ||
+                lower.contains("choose your color scheme") ||
+                lower.contains("enter confirm") ||
+                lower.contains("yes, i trust") ||
+                lower.contains("trust this folder")
+        }
+
         const val GH_VERSION = "2.103.3"
         const val GH_DOWNLOAD_URL =
             "https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_arm64.tar.gz"

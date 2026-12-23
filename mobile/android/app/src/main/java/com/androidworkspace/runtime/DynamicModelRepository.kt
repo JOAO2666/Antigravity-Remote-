@@ -81,7 +81,8 @@ data class QuotaGroup(
  */
 data class QuotaInfo(
     val groups: List<QuotaGroup> = emptyList(),
-    val lastRefreshedMs: Long = 0
+    val lastRefreshedMs: Long = 0,
+    val credits: Double? = null
 )
 
 /**
@@ -97,6 +98,8 @@ class DynamicModelRepository private constructor(private val context: Context) {
         private const val QUOTA_TTL_MS = 5 * 60_000L            // 5 minutes (idle)
         private const val ACTIVE_AGENT_QUOTA_TTL_MS = 60_000L   // 1 minute (active agent)
         private const val CLI_TIMEOUT_MS = 30_000L
+        const val QUOTA_ERR_AUTH_REQUIRED = "AUTH_REQUIRED"
+        const val QUOTA_ERR_NOT_INSTALLED = "ENGINE_NOT_INSTALLED"
 
         private val ANSI_CSI_REGEX = Regex("\\x1B\\[[0-9;?]*[A-Za-z]")
         private val SPINNER_GLYPH_REGEX = Regex("[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]")
@@ -326,6 +329,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                 val jsonStr = stdout.substring(jsonStart).trim()
 
                 val root = JSONObject(jsonStr)
+                val parsedCredits = extractCredits(root)
                 val groups = mutableListOf<QuotaGroup>()
 
                 // 1. Live CLI schema: root.command.data.groups[] -> buckets[]
@@ -381,7 +385,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                     }
 
                     if (groups.isNotEmpty()) {
-                        return QuotaInfo(groups = groups, lastRefreshedMs = nowMs)
+                        return QuotaInfo(groups = groups, lastRefreshedMs = nowMs, credits = parsedCredits)
                     }
                 }
 
@@ -428,10 +432,29 @@ class DynamicModelRepository private constructor(private val context: Context) {
                     }
                 }
 
-                if (groups.isEmpty()) null else QuotaInfo(groups = groups, lastRefreshedMs = nowMs)
+                if (groups.isEmpty()) null else QuotaInfo(groups = groups, lastRefreshedMs = nowMs, credits = parsedCredits)
             } catch (_: Exception) {
                 null
             }
+        }
+
+        private fun extractCredits(root: JSONObject): Double? {
+            val candidates = listOf(
+                root.optJSONObject("command")?.optJSONObject("data"),
+                root.optJSONObject("data"),
+                root.optJSONObject("result"),
+                root,
+            )
+            for (obj in candidates) {
+                if (obj == null) continue
+                for (key in listOf("credits", "ai_credits")) {
+                    if (obj.has(key) && !obj.isNull(key)) {
+                        val v = obj.optDouble(key, Double.NaN)
+                        if (!v.isNaN() && v.isFinite() && v >= 0.0) return v
+                    }
+                }
+            }
+            return null
         }
 
         private fun optStringSafe(obj: JSONObject, key: String): String {
@@ -606,8 +629,19 @@ class DynamicModelRepository private constructor(private val context: Context) {
             val appSettings = AppSettings.getInstance(context)
             val bootstrapper = EnvironmentBootstrapper(context)
             val authManager = AuthManager(context)
-            if (!appSettings.setupCompleted.value || !authManager.hasSavedCredentials(bootstrapper.homeDir)) {
-                Log.d(TAG, "Skipping CLI refresh (setup or auth incomplete)")
+            val glibcManager = GlibcSymlinkManager(context)
+            val engineInstalled = runCatching { glibcManager.isEngineInstalled() }.getOrDefault(false)
+            if (!engineInstalled) {
+                Log.d(TAG, "Skipping CLI refresh (engine not installed)")
+                updateQuotaError(QUOTA_ERR_NOT_INSTALLED)
+                return@withContext
+            }
+            if (!appSettings.setupCompleted.value) {
+                appSettings.setSetupCompleted(true)
+            }
+            if (!authManager.hasSavedCredentials(bootstrapper.homeDir)) {
+                Log.d(TAG, "Skipping CLI refresh (auth incomplete)")
+                updateQuotaError(QUOTA_ERR_AUTH_REQUIRED)
                 return@withContext
             }
 
@@ -626,7 +660,6 @@ class DynamicModelRepository private constructor(private val context: Context) {
             updateQuotaError(null)
 
             try {
-                val glibcManager = GlibcSymlinkManager(context)
                 val processManager = AgyProcessManager(glibcManager, bootstrapper)
 
                 var modelsUpdated = false
@@ -827,6 +860,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                         })
                     }
                     put("quota_groups", quotaGroupsArray)
+                    _quotaInfo.value.credits?.let { put("quota_credits", it) }
                 }
 
                 if (cacheGeneration.get() != expectedGen) return
@@ -908,8 +942,13 @@ class DynamicModelRepository private constructor(private val context: Context) {
                 }
             }
 
+            val cachedCredits = if (json.has("quota_credits") && !json.isNull("quota_credits")) {
+                json.optDouble("quota_credits", Double.NaN).takeIf { !it.isNaN() && it.isFinite() && it >= 0.0 }
+            } else {
+                null
+            }
             val parsedQuota = json.optJSONArray("quota_groups")?.let { quotaGroupsArray ->
-                parseQuotaGroupsFromCacheJson(quotaGroupsArray, cachedQuotaMs)
+                parseQuotaGroupsFromCacheJson(quotaGroupsArray, cachedQuotaMs, cachedCredits)
             }
 
             if (cacheGeneration.get() != genAtStart) return
@@ -951,7 +990,11 @@ class DynamicModelRepository private constructor(private val context: Context) {
         }
     }
 
-    private fun parseQuotaGroupsFromCacheJson(groupsArray: JSONArray, refreshedMs: Long): QuotaInfo {
+    private fun parseQuotaGroupsFromCacheJson(
+        groupsArray: JSONArray,
+        refreshedMs: Long,
+        credits: Double? = null
+    ): QuotaInfo {
         val groups = mutableListOf<QuotaGroup>()
         for (i in 0 until groupsArray.length()) {
             val gObj = groupsArray.optJSONObject(i) ?: continue
@@ -982,7 +1025,7 @@ class DynamicModelRepository private constructor(private val context: Context) {
                 groups.add(QuotaGroup(groupName = groupName, description = groupDesc, windows = windows))
             }
         }
-        return QuotaInfo(groups = groups, lastRefreshedMs = refreshedMs)
+        return QuotaInfo(groups = groups, lastRefreshedMs = refreshedMs, credits = credits)
     }
 
     /**

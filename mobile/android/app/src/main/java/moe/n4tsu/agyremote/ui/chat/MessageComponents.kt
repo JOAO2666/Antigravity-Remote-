@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PriorityHigh
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BackHand
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Circle
@@ -51,11 +52,15 @@ import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TripOrigin
 import androidx.compose.material.icons.outlined.WebAsset
+import com.androidworkspace.ui.i18n.AppLocalization
+import moe.n4tsu.agyremote.net.TurnTokens
+import java.util.Locale
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -168,14 +173,70 @@ fun replyParts(m: Message): List<ReplyPart> {
     return out
 }
 
-/** What a turn is doing right now, at the bottom of its reply. */
+internal fun formatTurnDuration(seconds: Double, locale: Locale = Locale.getDefault()): String {
+    val safe = seconds.coerceAtLeast(0.0)
+    return when {
+        safe < 10.0 -> String.format(locale, "%.1fs", safe)
+        safe < 60.0 -> "${kotlin.math.round(safe).toInt()}s"
+        else -> {
+            val total = kotlin.math.round(safe).toInt()
+            val m = total / 60
+            val s = total % 60
+            if (s == 0) "${m}m" else "${m}m ${s}s"
+        }
+    }
+}
+
+internal fun formatCompactTokens(count: Int): String {
+    val safe = count.coerceAtLeast(0)
+    return when {
+        safe < 1_000 -> safe.toString()
+        safe < 100_000 -> String.format(Locale.US, "%.1fK", safe / 1000.0).replace(".0K", "K")
+        safe < 1_000_000 -> "${safe / 1000}K"
+        else -> String.format(Locale.US, "%.1fM", safe / 1_000_000.0).replace(".0M", "M")
+    }
+}
+
+/** What a turn is doing right now, at the bottom of its reply, with a live elapsed timer and token count. */
 @Composable
 fun LiveStatusLine(message: Message, indicator: IndicatorStyle) {
     val c = LocalAppColors.current
+    var elapsedSeconds by remember(message.id, message.startedAtMs) {
+        val start = message.startedAtMs
+        mutableIntStateOf(if (start != null) ((System.currentTimeMillis() - start) / 1000L).coerceAtLeast(0L).toInt() else 0)
+    }
+    LaunchedEffect(message.id, message.startedAtMs) {
+        val start = message.startedAtMs ?: System.currentTimeMillis()
+        while (true) {
+            elapsedSeconds = ((System.currentTimeMillis() - start) / 1000L).coerceAtLeast(0L).toInt()
+            delay(1000L)
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { ThinkingIndicator(indicator, 14.dp) }
-        Text(message.statusLabel.trim().ifEmpty { stringResource(R.string.thinking) },
-            style = AppType.label.copy(color = c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            message.statusLabel.trim().ifEmpty { stringResource(R.string.thinking) },
+            style = AppType.label.copy(color = c.onSurfaceVariant),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Row(
+            Modifier
+                .background(c.surfaceContainerHigh.copy(alpha = 0.72f), CircleShape)
+                .border(0.5.dp, c.outlineVariant.copy(alpha = 0.7f), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            val timeLabel = if (elapsedSeconds < 60) "${elapsedSeconds}s" else "${elapsedSeconds / 60}m ${elapsedSeconds % 60}s"
+            val liveTok = message.tokens?.takeIf { it.hasAny }
+            Text(
+                if (liveTok != null) "$timeLabel · ${formatCompactTokens(liveTok.effectiveTotal)} tok" else timeLabel,
+                style = AppType.mono(11f, FontWeight.Medium, c.onSurfaceVariant).copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -572,6 +633,99 @@ fun MessageActions(text: String, onRetry: () -> Unit) {
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
         }
         ActionIcon(Icons.Outlined.Refresh, stringResource(R.string.retry), onRetry)
+    }
+}
+
+/** Liquid Glass footer pairing action buttons with elapsed time + token count pill and tap-to-expand breakdown. */
+@Composable
+fun TurnMetricsFooter(
+    seconds: Double?,
+    tokens: TurnTokens?,
+    actions: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalAppColors.current
+    val context = LocalContext.current
+    val hasDuration = seconds != null && seconds > 0.0
+    val hasTokens = tokens != null && tokens.hasAny
+    val hasBreakdown = tokens != null && (tokens.input > 0 || tokens.output > 0 || tokens.thinking > 0)
+    var expanded by remember(seconds, tokens) { mutableStateOf(false) }
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (actions != null) actions() else Spacer(Modifier.width(1.dp))
+            if (hasDuration || hasTokens) {
+                Row(
+                    Modifier
+                        .background(c.surfaceContainerHigh.copy(alpha = 0.72f), CircleShape)
+                        .border(0.5.dp, c.outlineVariant.copy(alpha = 0.75f), CircleShape)
+                        .then(if (hasBreakdown) Modifier.plainClickable { expanded = !expanded } else Modifier)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (hasDuration) {
+                        Icon(Icons.Outlined.Schedule, null, Modifier.size(12.dp), tint = c.onSurfaceMuted)
+                        Text(
+                            formatTurnDuration(seconds!!),
+                            style = AppType.mono(11.5f, FontWeight.Medium, c.onSurfaceVariant).copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                        )
+                    }
+                    if (hasDuration && hasTokens) {
+                        Text("·", style = AppType.sans(11.5f, color = c.onSurfaceMuted))
+                    }
+                    if (hasTokens) {
+                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(11.5.dp), tint = c.primary.copy(alpha = 0.9f))
+                        Text(
+                            "${formatCompactTokens(tokens!!.effectiveTotal)} tokens",
+                            style = AppType.mono(11.5f, FontWeight.Medium, c.onSurfaceVariant).copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                        )
+                    }
+                    if (hasBreakdown) {
+                        val rot by animateFloatAsState(if (expanded) 90f else 0f, label = "tokChev")
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(13.dp).rotate(rot), tint = c.onSurfaceMuted)
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded && hasBreakdown && tokens != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            if (tokens != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(c.surfaceContainerHigh.copy(alpha = 0.62f), RoundedCornerShape(14.dp))
+                        .border(0.5.dp, c.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TurnBreakdownChip(AppLocalization.tr(context, "Input", "Entrada"), tokens.input.toString(), Modifier.weight(1f))
+                    TurnBreakdownChip(AppLocalization.tr(context, "Output", "Saída"), tokens.output.toString(), Modifier.weight(1f))
+                    if (tokens.thinking > 0) {
+                        TurnBreakdownChip(AppLocalization.tr(context, "Thinking", "Raciocínio"), tokens.thinking.toString(), Modifier.weight(1f))
+                    }
+                    TurnBreakdownChip(AppLocalization.tr(context, "Total", "Total"), tokens.effectiveTotal.toString(), Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurnBreakdownChip(label: String, value: String, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, style = AppType.mono(12f, FontWeight.SemiBold, c.onSurface).copy(fontFeatureSettings = "tnum"), maxLines = 1)
+        Text(label, style = AppType.sans(10.5f, color = c.onSurfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

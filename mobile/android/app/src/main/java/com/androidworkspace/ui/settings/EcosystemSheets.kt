@@ -408,7 +408,8 @@ fun McpServersSheet(
                 { settingsViewModel.connectMcpServerOAuth(srv) }
             },
             onOpenTerminalFallback = onOpenTerminalFallback,
-            onDismiss = { settingsViewModel.dismissPluginAuth() }
+            onDismiss = { settingsViewModel.dismissPluginAuth() },
+            onAppResumed = { settingsViewModel.recheckPluginAuthOnResume() }
         )
     }
 }
@@ -1095,7 +1096,8 @@ fun PluginsSheet(
                 { settingsViewModel.connectMarketplacePlugin(entry) }
             },
             onOpenTerminalFallback = onOpenTerminalFallback,
-            onDismiss = { settingsViewModel.dismissPluginAuth() }
+            onDismiss = { settingsViewModel.dismissPluginAuth() },
+            onAppResumed = { settingsViewModel.recheckPluginAuthOnResume() }
         )
     }
 }

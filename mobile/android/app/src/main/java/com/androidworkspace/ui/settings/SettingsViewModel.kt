@@ -1484,6 +1484,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         refreshPluginConnectedState()
     }
 
+    fun recheckPluginAuthOnResume() {
+        viewModelScope.launch(Dispatchers.IO) {
+            pluginAuthManager.recheckOnAppResume()
+        }
+        refreshPluginConnectedState()
+        loadMcpServers(clearStatus = false)
+    }
+
     fun loadPlugins(clearStatus: Boolean = true) {
         pluginsLoadJob?.cancel()
         val seq = pluginsLoadSeq.incrementAndGet()

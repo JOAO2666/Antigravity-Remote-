@@ -176,38 +176,161 @@ fun CheckRow(title: String, checked: Boolean, onClick: () -> Unit) {
 
 /** Context-window use of the open chat plus the plan limits. */
 @Composable
-fun UsageSheet(vm: WorkspaceViewModel, onDismiss: () -> Unit) {
+fun UsageSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
+    val context = LocalContext.current
+    val closeSheet = rememberCloseSheet(onDismiss)
     LaunchedEffect(Unit) { vm.refreshLimits(true) }
     AppSheet(onDismiss) {
-        SheetBar(stringResource(R.string.usage), onDone = onDismiss)
+        SheetBar(
+            stringResource(R.string.usage),
+            onDone = onDismiss,
+            onRefresh = { vm.refreshLimits(true) },
+            refreshing = vm.quotaLoading,
+        )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp).navigationBarsPadding()) {
             SectionHeader(stringResource(R.string.context))
             val ctx = vm.context
-            if (ctx != null) {
-                Group(listOf {
-                    UsageBar(stringResource(R.string.used), percent(ctx.fraction * 100.0), ctx.fraction,
-                        when { ctx.fraction > 0.9f -> c.errorRed; ctx.fraction > 0.75f -> c.warningAmber; else -> c.primary },
-                        stringResource(R.string.x_of_x_tokens, compact(ctx.used), compact(ctx.size)))
-                })
+            val chatTokens = vm.activeChatTokens
+            if (ctx != null || chatTokens != null) {
+                Group(listOfNotNull(
+                    ctx?.let { u ->
+                        @Composable {
+                            UsageBar(
+                                stringResource(R.string.used),
+                                percent(u.fraction * 100.0),
+                                u.fraction,
+                                when { u.fraction > 0.9f -> c.errorRed; u.fraction > 0.75f -> c.warningAmber; else -> c.primary },
+                                stringResource(R.string.x_of_x_tokens, compact(u.used), compact(u.size)),
+                            )
+                        }
+                    },
+                    chatTokens?.takeIf { it.hasAny }?.let { tok ->
+                        @Composable {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Tokens in this chat", "Tokens desta conversa"),
+                                    style = AppType.sans(14.5f, FontWeight.Medium, c.onSurface),
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TokenMetricCell(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Input", "Entrada"), compact(tok.input.toLong()), Modifier.weight(1f))
+                                    TokenMetricCell(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Output", "Saída"), compact(tok.output.toLong()), Modifier.weight(1f))
+                                    if (tok.thinking > 0) {
+                                        TokenMetricCell(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Thinking", "Raciocínio"), compact(tok.thinking.toLong()), Modifier.weight(1f))
+                                    }
+                                    TokenMetricCell(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Total", "Total"), compact(tok.effectiveTotal.toLong()), Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    },
+                ), inset = 20.dp)
                 SectionFooter(stringResource(R.string.agy_reports_the_total_only_for_a_breakdown_by_sy))
             } else {
                 Group(listOf { Text(stringResource(R.string.open_a_chat_to_see_how_much_of_the_context_windo), style = AppType.sans(16f, color = c.onSurfaceVariant), modifier = Modifier.padding(20.dp)) })
             }
             SectionHeader(stringResource(R.string.plan_limits_remaining))
             val limits = vm.limits
-            if (limits != null && limits.limits.isNotEmpty()) {
-                Group(inset = 20.dp, rows = limits.limits.map { l -> @Composable { LimitRow(l) } } + listOfNotNull(limits.credits?.let { cr -> @Composable { SheetRow(stringResource(R.string.ai_credits), value = "%.2f".format(cr).trimEnd('0').trimEnd('.')) } }))
-                SectionFooter(stringResource(R.string.from_agy_on_your_computer_updated_x, relative(limits.fetched)))
-            } else {
-                Group(listOf {
-                    Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onSurfaceVariant)
-                        Text(stringResource(R.string.checking_your_limits), style = AppType.sans(16f, color = c.onSurfaceVariant))
+            when {
+                limits != null && limits.limits.isNotEmpty() -> {
+                    Group(
+                        inset = 20.dp,
+                        rows = limits.limits.map { l -> @Composable { LimitRow(l) } } +
+                            listOfNotNull(limits.credits?.let { cr -> @Composable { SheetRow(stringResource(R.string.ai_credits), value = "%.2f".format(cr).trimEnd('0').trimEnd('.')) } }),
+                    )
+                    val footer = if (vm.isLocalSelected) {
+                        com.androidworkspace.ui.i18n.AppLocalization.tr(
+                            context,
+                            "Updated ${relative(limits.fetched)} on this device.",
+                            "Atualizado ${relative(limits.fetched)} neste dispositivo.",
+                        )
+                    } else {
+                        stringResource(R.string.from_agy_on_your_computer_updated_x, relative(limits.fetched))
                     }
-                })
+                    SectionFooter(footer)
+                }
+                vm.quotaLoading -> {
+                    Group(listOf {
+                        Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onSurfaceVariant)
+                            Text(stringResource(R.string.checking_your_limits), style = AppType.sans(16f, color = c.onSurfaceVariant))
+                        }
+                    })
+                }
+                vm.quotaNeedsAuth -> {
+                    Group(listOfNotNull(
+                        {
+                            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Sign in required", "Login necessário"),
+                                    style = AppType.sans(16f, FontWeight.SemiBold, c.onSurface),
+                                )
+                                Text(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(
+                                        context,
+                                        "Sign in to Antigravity to view live remaining quota and reset windows.",
+                                        "Faça login no Antigravity para ver os limites restantes e horários de renovação.",
+                                    ),
+                                    style = AppType.sans(14f, color = c.onSurfaceVariant),
+                                )
+                            }
+                        },
+                        onSignIn?.let { signIn ->
+                            @Composable {
+                                SheetRow(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Sign in to Antigravity", "Entrar no Antigravity"),
+                                    Icons.Outlined.Lock,
+                                    titleColor = c.primary,
+                                    chevron = true,
+                                    onClick = { closeSheet(); signIn() },
+                                )
+                            }
+                        },
+                    ), inset = 20.dp)
+                }
+                else -> {
+                    Group(listOf(
+                        {
+                            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    com.androidworkspace.ui.i18n.AppLocalization.tr(context, "No quota data available yet.", "Nenhum dado de cota disponível ainda."),
+                                    style = AppType.sans(15.5f, FontWeight.Medium, c.onSurface),
+                                )
+                                vm.quotaError?.takeIf { it.isNotBlank() }?.let { err ->
+                                    Text(err, style = AppType.sans(13.5f, color = c.errorRed))
+                                }
+                            }
+                        },
+                        {
+                            SheetRow(
+                                com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Refresh now", "Atualizar agora"),
+                                Icons.Filled.Refresh,
+                                titleColor = c.primary,
+                                onClick = { vm.refreshLimits(true) },
+                            )
+                        },
+                    ), inset = 20.dp)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun TokenMetricCell(label: String, value: String, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    Column(
+        modifier
+            .background(c.onSurface.copy(alpha = 0.055f), RoundedCornerShape(12.dp))
+            .border(0.5.dp, c.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(value, style = AppType.mono(13f, FontWeight.SemiBold, c.onSurface).copy(fontFeatureSettings = "tnum"), maxLines = 1)
+        Text(label, style = AppType.sans(11f, color = c.onSurfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

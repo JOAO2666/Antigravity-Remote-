@@ -205,6 +205,7 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
                 "/terminal" -> { openTool("terminal"); true }
                 "/todo" -> { openTool("todo"); true }
                 "/logs" -> { openTool("logs"); true }
+                "/usage" -> { sheet = Sheet.USAGE; true }
                 else -> false
             }
         }
@@ -302,9 +303,9 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
 
     when (sheet) {
         Sheet.MODEL -> ModelPickerSheet(vm) { sheet = null }
-        Sheet.USAGE -> UsageSheet(vm) { sheet = null }
+        Sheet.USAGE -> UsageSheet(vm, onSignIn = { vm.requestLocalSignIn() }) { sheet = null }
         Sheet.ADD -> AddSheet(vm, composer, onOpenTool = openTool) { sheet = null }
-        Sheet.SETTINGS -> SettingsSheet(vm, onDismiss = { sheet = null }, onModel = { sheet = Sheet.MODEL }, onComputers = { sheet = Sheet.COMPUTERS }, onNotificationsExplainer = { sheet = Sheet.NOTIFICATIONS }, onOpenTool = openTool)
+        Sheet.SETTINGS -> SettingsSheet(vm, onDismiss = { sheet = null }, onModel = { sheet = Sheet.MODEL }, onComputers = { sheet = Sheet.COMPUTERS }, onNotificationsExplainer = { sheet = Sheet.NOTIFICATIONS }, onOpenTool = openTool, onUsage = { sheet = Sheet.USAGE })
         Sheet.COMPUTERS -> ComputerPickerSheet(vm, onDismiss = { sheet = null }, onScan = { sheet = Sheet.SCANNER }, onOpenLocalSetup = { toolScreen = LocalToolScreen.LOCAL_SETUP })
         Sheet.SEARCH -> SearchSheet(vm, onDismiss = { sheet = null }) { id -> sheet = null; closeDrawer(); vm.openChat(id) }
         Sheet.SCANNER -> QrScannerSheet(onDismiss = { sheet = null }) { code -> sheet = null; scope.launch { vm.pair(code) } }
@@ -526,7 +527,12 @@ private fun Header(vm: WorkspaceViewModel, onMenu: () -> Unit, onSheet: (Sheet) 
             label = "trailing",
         ) { empty ->
             if (empty) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (vm.limits != null || (vm.isLocalSelected && vm.status == DeviceStatus.CONNECTED)) {
+                        Box(Modifier.height(Metrics.HEADER_BUTTON.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+                            moe.n4tsu.agyremote.ui.components.PlanLimitGauge(vm.gaugePercent, { onSheet(Sheet.USAGE) }, stringResource(R.string.limit_gauge))
+                        }
+                    }
                     GlassCircleButton(Metrics.HEADER_BUTTON.dp, { onSheet(Sheet.SEARCH) }, contentDescription = stringResource(R.string.search)) {
                         Icon(Icons.Outlined.Search, null, Modifier.size(19.dp), tint = c.onSurface)
                     }
@@ -560,8 +566,8 @@ private fun ChatCapsule(vm: WorkspaceViewModel, onSheet: (Sheet) -> Unit, onOpen
     val newChatLabel = stringResource(R.string.new_chat)
     fun startChat() { Haptics.light(ctx); vm.newChat(vm.currentFolder) }
     Row(Modifier.height(Metrics.HEADER_BUTTON.dp).glass(CircleShape), verticalAlignment = Alignment.CenterVertically) {
-        // The % of the tighter Gemini limit; no gauge at all until there's usage data.
-        if (vm.limits != null || vm.context != null) Box(Modifier.size(40.dp, 42.dp), contentAlignment = Alignment.Center) {
+        // The % of the tighter Gemini limit; always shown in local mode when connected so quota is reachable.
+        if (vm.limits != null || vm.context != null || (vm.isLocalSelected && vm.status == DeviceStatus.CONNECTED)) Box(Modifier.size(40.dp, 42.dp), contentAlignment = Alignment.Center) {
             moe.n4tsu.agyremote.ui.components.PlanLimitGauge(vm.gaugePercent, { onSheet(Sheet.USAGE) }, stringResource(R.string.limit_gauge))
         }
         Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = newChatLabel }.plainClickable { startChat() }, contentAlignment = Alignment.Center) {
@@ -573,6 +579,7 @@ private fun ChatCapsule(vm: WorkspaceViewModel, onSheet: (Sheet) -> Unit, onOpen
             }
             val newChatTitle = stringResource(R.string.new_chat)
             val searchTitle = stringResource(R.string.search)
+            val usageTitle = stringResource(R.string.usage)
             val settingsTitle = stringResource(R.string.settings)
             val context = LocalContext.current
             moe.n4tsu.agyremote.ui.components.AppMenu(menu, { menu = false }, alignChecks = true) {
@@ -583,6 +590,7 @@ private fun ChatCapsule(vm: WorkspaceViewModel, onSheet: (Sheet) -> Unit, onOpen
                 }
                 item(newChatTitle, Icons.Outlined.EditNote) { startChat() }
                 item(searchTitle, Icons.Outlined.Search) { onSheet(Sheet.SEARCH) }
+                item(usageTitle, Icons.Outlined.Speed) { onSheet(Sheet.USAGE) }
                 section()
                 item(context.getString(R.string.tool_diff), Icons.Outlined.Difference) { onOpenTool("diff") }
                 item(context.getString(R.string.tool_code_search), Icons.Outlined.Code) { onOpenTool("code_search") }

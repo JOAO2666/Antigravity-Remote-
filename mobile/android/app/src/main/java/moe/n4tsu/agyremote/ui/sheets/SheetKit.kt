@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -141,9 +142,16 @@ fun <T> SheetPages(page: T, isRoot: (T) -> Boolean, content: @Composable ColumnS
     ) { p -> Column(Modifier.fillMaxWidth().background(SheetColors.background)) { content(p) } }
 }
 
-/** Sheet title bar: optional leading × or back, centred title, optional trailing "Done". */
+/** Sheet title bar: optional leading × or back (or refresh), centred title, optional trailing "Done". */
 @Composable
-fun SheetBar(title: String, onClose: (() -> Unit)? = null, onBack: (() -> Unit)? = null, onDone: (() -> Unit)? = null) {
+fun SheetBar(
+    title: String,
+    onClose: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    onDone: (() -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
+) {
     val c = LocalAppColors.current
     val animatedClose = LocalCloseSheet.current
     @Suppress("NAME_SHADOWING") val onClose = onClose?.let { animatedClose ?: it }
@@ -155,6 +163,13 @@ fun SheetBar(title: String, onClose: (() -> Unit)? = null, onBack: (() -> Unit)?
             }
             onClose != null -> GlassCircleButton(40.dp, onClose, Modifier.align(Alignment.CenterStart), contentDescription = stringResource(R.string.close)) {
                 Icon(Icons.Filled.Close, null, Modifier.size(19.dp), tint = c.onSurface)
+            }
+            onRefresh != null -> GlassCircleButton(40.dp, { if (!refreshing) onRefresh() }, Modifier.align(Alignment.CenterStart), contentDescription = stringResource(R.string.retry)) {
+                if (refreshing) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.primary)
+                } else {
+                    Icon(Icons.Filled.Refresh, null, Modifier.size(19.dp), tint = c.onSurface)
+                }
             }
         }
         Text(title, style = AppType.sans(17f, FontWeight.SemiBold, c.onSurface), modifier = Modifier.align(Alignment.Center), maxLines = 1)

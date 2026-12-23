@@ -273,6 +273,28 @@ data class Attachment(
     }
 }
 
+data class TurnTokens(
+    val input: Int = 0,
+    val output: Int = 0,
+    val thinking: Int = 0,
+    val total: Int = 0,
+) {
+    val effectiveTotal: Int get() = if (total > 0) total else input + output + thinking
+    val hasAny: Boolean get() = effectiveTotal > 0 || input > 0 || output > 0 || thinking > 0
+
+    companion object {
+        fun from(o: JSONObject?): TurnTokens? {
+            if (o == null) return null
+            val input = o.optInt("input_tokens", o.optInt("input", 0)).coerceAtLeast(0)
+            val output = o.optInt("output_tokens", o.optInt("output", 0)).coerceAtLeast(0)
+            val thinking = o.optInt("thinking_tokens", o.optInt("thinking", 0)).coerceAtLeast(0)
+            val total = o.optInt("total_tokens", o.optInt("total", 0)).coerceAtLeast(0)
+            val parsed = TurnTokens(input, output, thinking, total)
+            return parsed.takeIf { it.hasAny }
+        }
+    }
+}
+
 data class Message(
     val id: String,
     val fromUser: Boolean,
@@ -286,6 +308,8 @@ data class Message(
     val live: Boolean = false,
     /** What a live agent message is doing ("Thinking", "Responding", a step title…); "" when done. */
     val statusLabel: String = "",
+    val tokens: TurnTokens? = null,
+    val startedAtMs: Long? = null,
 ) {
     companion object {
         /** A transcript; messages without an id get `<chat>-<index>` so reloads match (iOS). */
@@ -311,6 +335,7 @@ data class Message(
             approvals = o.optJSONArray("approvals").mapObjects(Approval::from),
             seconds = if (o.has("seconds") && !o.isNull("seconds")) o.optDouble("seconds") else null,
             live = o.optBoolean("live", false),
+            tokens = TurnTokens.from(o.optJSONObject("usage") ?: o.optJSONObject("tokens")),
         ).let { m -> if (m.live) m.copy(statusLabel = StatusText.live(m)) else m }
     }
 }
@@ -372,7 +397,13 @@ data class OpenedChat(
 }
 
 data class Limit(val id: String, val group: String, val window: String, val label: String, val remaining: Double, val resets: String?)
-data class Limits(val fetched: String, val limits: List<Limit>, val credits: Double?) {
+data class Limits(
+    val fetched: String,
+    val limits: List<Limit>,
+    val credits: Double?,
+    val error: String? = null,
+    val needsAuth: Boolean = false,
+) {
     /** Header limit: the Gemini-group one with the least left; null when none is Gemini (iOS headerPlanLimit). */
     val headerLimit: Limit? get() = tightestGemini
     val fetchedAt: Long get() = parseIsoMillis(fetched)
@@ -388,6 +419,8 @@ data class Limits(val fetched: String, val limits: List<Limit>, val credits: Dou
                 Limit(it.optString("id"), it.optString("group"), it.optString("window"), it.optString("label"), it.optDouble("remaining", 0.0), it.str("resets"))
             },
             if (o.has("credits") && !o.isNull("credits")) o.optDouble("credits") else null,
+            error = o.str("error"),
+            needsAuth = o.optBoolean("needsAuth", false),
         )
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.AlertDialog
@@ -88,6 +89,7 @@ fun SettingsSheet(
     onComputers: () -> Unit,
     onNotificationsExplainer: () -> Unit,
     onOpenTool: ((String) -> Unit)? = null,
+    onUsage: (() -> Unit)? = null,
 ) {
     var page by remember { mutableStateOf("main") }
     AppSheet(onDismiss, large = true) {
@@ -95,6 +97,7 @@ fun SettingsSheet(
         val hideThen = LocalHideSheetThen.current
         val onModel = { hideThen?.invoke(onModel) ?: onModel() }
         val onComputers = { hideThen?.invoke(onComputers) ?: onComputers() }
+        val onUsageAction = onUsage?.let { cb -> { hideThen?.invoke(cb) ?: cb() } }
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
         SheetPages(page, { it == "main" }) { shown -> when (shown) {
             "computer" -> ComputerPage(vm, onBack = { page = "main" }, onDone = onDismiss, onComputers = onComputers)
@@ -105,7 +108,7 @@ fun SettingsSheet(
             "local" -> LocalRuntimePage(vm, onBack = { page = "main" }, onOpenTool = { t -> onDismiss(); onOpenTool?.invoke(t) })
             "voice" -> VoicePage(vm, onBack = { page = "main" }, onOpenVoice = { onDismiss(); onOpenTool?.invoke("voice") })
             "ecosystem" -> EcosystemPage(onBack = { page = "main" }, onOpenTool = { t -> onDismiss(); onOpenTool?.invoke(t) })
-            else -> MainPage(vm, onDone = onDismiss, onModel = onModel, go = { page = it })
+            else -> MainPage(vm, onDone = onDismiss, onModel = onModel, onUsage = onUsageAction, go = { page = it })
         } }
     }
     if (vm.showNotificationExplainer) {
@@ -114,7 +117,7 @@ fun SettingsSheet(
 }
 
 @Composable
-private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> Unit, go: (String) -> Unit) {
+private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> Unit, onUsage: (() -> Unit)?, go: (String) -> Unit) {
     val c = LocalAppColors.current
     var confirmReset by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -143,9 +146,20 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
             }
             Spacer(Modifier.height(36.dp))
         }
-        Group(listOf(
+        Group(listOfNotNull(
             { SheetRow(stringResource(R.string.notifications), Icons.Outlined.NotificationsNone, value = stringResource(if (vm.notificationsEnabled) R.string.on else R.string.off), chevron = true, onClick = { go("notifications") }) },
             { SheetRow(stringResource(R.string.appearance), Icons.Outlined.Contrast, value = themeName(vm.theme), chevron = true, onClick = { go("appearance") }) },
+            onUsage?.let { cb ->
+                @Composable {
+                    SheetRow(
+                        stringResource(R.string.usage),
+                        Icons.Outlined.Speed,
+                        value = vm.gaugePercent?.let { "$it%" },
+                        chevron = true,
+                        onClick = cb,
+                    )
+                }
+            },
             { SheetRow(stringResource(R.string.local_runtime), Icons.Outlined.Smartphone, value = if (vm.isLocalRuntimeReady) vm.appSettings.selectedEngine.value.displayName else stringResource(R.string.local_setup_needed), chevron = true, onClick = { go("local") }) },
             { SheetRow(stringResource(R.string.voice_audio), Icons.Outlined.Mic, chevron = true, onClick = { go("voice") }) },
             { SheetRow(stringResource(R.string.ecosystem), Icons.Outlined.Extension, chevron = true, onClick = { go("ecosystem") }) },

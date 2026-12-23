@@ -6,11 +6,14 @@ import android.util.Base64
 import com.androidworkspace.chat.StreamJsonManager
 import com.androidworkspace.model.ChatMessage
 import com.androidworkspace.model.ChecklistStep
+import com.androidworkspace.model.TokenUsage
 import com.androidworkspace.model.ToolActionType
 import com.androidworkspace.model.ToolCall
 import com.androidworkspace.runtime.AlpineManager
+import com.androidworkspace.runtime.AuthManager
 import com.androidworkspace.runtime.CodexInstallManager
 import com.androidworkspace.runtime.DynamicModelRepository
+import com.androidworkspace.runtime.EnvironmentBootstrapper
 import com.androidworkspace.service.EngineUpdateManager
 import com.androidworkspace.runtime.GlibcSymlinkManager
 import com.androidworkspace.runtime.OpenCodeInstallManager
@@ -20,6 +23,7 @@ import com.androidworkspace.service.ConversationManager
 import com.androidworkspace.service.EngineType
 import com.androidworkspace.service.WorkspaceManager
 import com.androidworkspace.ui.chat.ActionResolver
+import com.androidworkspace.ui.i18n.AppLocalization
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +60,8 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
     private val openCodeModelRepo by lazy { OpenCodeModelRepository.getInstance(appContext) }
     private val alpineManager by lazy { AlpineManager(appContext) }
     private val glibcManager by lazy { GlibcSymlinkManager(appContext) }
+    private val authManager by lazy { AuthManager(appContext) }
+    private val bootstrapper by lazy { EnvironmentBootstrapper(appContext) }
     private val codexInstallManager by lazy { CodexInstallManager.getInstance(appContext) }
     private val openCodeInstallManager by lazy { OpenCodeInstallManager.getInstance(appContext) }
 
@@ -149,10 +155,10 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 }
                 "limits.get" -> {
                     val force = params.optBoolean("refresh", false)
-                    if (force && glibcManager.isEngineInstalled()) {
+                    if (glibcManager.isEngineInstalled()) {
                         runCatching {
                             withTimeoutOrNull(timeoutMs.toLong().coerceAtMost(25_000L)) {
-                                modelRepo.refreshQuotaOnly(forceRefresh = true)
+                                modelRepo.refreshQuotaOnly(forceRefresh = force)
                             }
                         }
                     }
@@ -232,6 +238,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 }
 
                 val existingIds = streamManager.messages.value.map { it.id }.toHashSet()
+                val baselineTurnUsage = streamManager.latestTurnTokenUsage.value
                 var sentChatId = requestedChatId ?: streamManager.conversationId.value
                 var emittedChatEvent = false
                 var emittedTextLen = 0
@@ -239,8 +246,34 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 val emittedSteps = HashMap<String, String>()
                 var lastPlanJson = ""
                 var lastContextUsed = -1L
+                var lastEmittedUsageSig = ""
+                var finalTurnUsage: TokenUsage? = null
+                var finalDurationSec: Double? = null
                 var sawGenerating = false
                 var emittedAuthAlert = false
+
+                fun hasTokens(u: TokenUsage?): Boolean =
+                    u != null && (u.totalTokens > 0 || u.inputTokens > 0 || u.outputTokens > 0 || u.thinkingTokens > 0)
+
+                fun captureUsage(agentMsg: ChatMessage.Agent?, emitLive: Boolean) {
+                    if (agentMsg != null && agentMsg.durationSeconds > 0.0) {
+                        finalDurationSec = agentMsg.durationSeconds
+                    }
+                    val latest = streamManager.latestTurnTokenUsage.value
+                    val candidate = agentMsg?.usage?.takeIf(::hasTokens)
+                        ?: latest.takeIf { it != baselineTurnUsage && hasTokens(it) }
+                    if (candidate != null) {
+                        finalTurnUsage = candidate
+                        if (emitLive) {
+                            val obj = tokenUsageToJson(candidate)
+                            val sig = obj.toString()
+                            if (sig != lastEmittedUsageSig) {
+                                lastEmittedUsageSig = sig
+                                onEvent(JSONObject().put("event", "turn.usage").put("usage", obj))
+                            }
+                        }
+                    }
+                }
 
                 fun emitChatIfKnown() {
                     if (emittedChatEvent) return
@@ -352,6 +385,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                                 else -> Unit
                             }
                         }
+                        captureUsage(newMsgs.filterIsInstance<ChatMessage.Agent>().lastOrNull(), emitLive = true)
 
                         val generating = streamManager.isGenerating.value
                         if (generating) sawGenerating = true
@@ -368,6 +402,13 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 observerJob = job
                 activeStreams[requestId] = job
                 job.join()
+
+                // Final pass to capture final result duration and token usage emitted on the finishing tick.
+                val finalAgent = streamManager.messages.value
+                    .filter { it.id !in existingIds }
+                    .filterIsInstance<ChatMessage.Agent>()
+                    .lastOrNull()
+                captureUsage(finalAgent, emitLive = false)
 
                 emitChatIfKnown()
                 if (!emittedChatEvent) {
@@ -391,8 +432,11 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                                 .put("error", JSONObject().put("code", "local_error").put("message", engineErr))
                         )
                     } else {
-                        val secs = (System.currentTimeMillis() - startedAtMs) / 1000.0
-                        onEvent(JSONObject().put("event", "turn.finished").put("seconds", secs))
+                        val secs = finalDurationSec?.takeIf { it > 0.0 }
+                            ?: ((System.currentTimeMillis() - startedAtMs) / 1000.0)
+                        val finished = JSONObject().put("event", "turn.finished").put("seconds", secs)
+                        finalTurnUsage?.takeIf(::hasTokens)?.let { finished.put("usage", tokenUsageToJson(it)) }
+                        onEvent(finished)
                     }
                 }
                 0
@@ -682,6 +726,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     ag.put("text", if (prev.isEmpty()) m.content else "$prev\n\n${m.content}")
                     if (!m.thinking.isNullOrBlank()) ag.put("thinking", m.thinking)
                     if (m.durationSeconds > 0.0) ag.put("seconds", m.durationSeconds)
+                    m.usage?.takeIf {
+                        it.totalTokens > 0 || it.inputTokens > 0 || it.outputTokens > 0 || it.thinkingTokens > 0
+                    }?.let { ag.put("usage", tokenUsageToJson(it)) }
                     ag.put("live", m.isStreaming)
                     currentAgent = ag
                 }
@@ -715,6 +762,15 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         }
         flushAgent()
         return arr
+    }
+
+    private fun tokenUsageToJson(u: TokenUsage): JSONObject {
+        val total = if (u.totalTokens > 0) u.totalTokens else (u.inputTokens + u.outputTokens + u.thinkingTokens)
+        return JSONObject()
+            .put("input_tokens", u.inputTokens.coerceAtLeast(0))
+            .put("output_tokens", u.outputTokens.coerceAtLeast(0))
+            .put("thinking_tokens", u.thinkingTokens.coerceAtLeast(0))
+            .put("total_tokens", total.coerceAtLeast(0))
     }
 
     private fun toolCallToStepJson(tc: ToolCall): JSONObject {
@@ -829,21 +885,46 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     w.windowName.contains("week", true) || w.label.contains("week", true) -> "week"
                     else -> "other"
                 }
+                val label = w.label.ifBlank {
+                    when (windowName) {
+                        "five_hours" -> AppLocalization.tr(appContext, "5 hours", "5 horas")
+                        "week" -> AppLocalization.tr(appContext, "Weekly", "Semanal")
+                        else -> w.windowName
+                    }
+                }
                 arr.put(
                     JSONObject()
                         .put("id", "${g.groupName}-$windowName-$idx")
                         .put("group", g.groupName)
                         .put("window", windowName)
-                        .put("label", w.label.ifBlank { w.windowName })
+                        .put("label", label)
                         .put("remaining", w.remainingPercent.toDouble())
                         .put("resets", if (w.resetsAtEpochMs > 0L) Instant.ofEpochMilli(w.resetsAtEpochMs).toString() else JSONObject.NULL)
                 )
             }
         }
-        return JSONObject()
+        val out = JSONObject()
             .put("fetched", Instant.ofEpochMilli(if (q.lastRefreshedMs > 0L) q.lastRefreshedMs else System.currentTimeMillis()).toString())
             .put("limits", arr)
-            .put("credits", JSONObject.NULL)
+            .put("credits", q.credits ?: JSONObject.NULL)
+        if (arr.length() == 0) {
+            val installed = runCatching { glibcManager.isEngineInstalled() }.getOrDefault(false)
+            val hasCreds = runCatching { authManager.hasSavedCredentials(bootstrapper.homeDir) }.getOrDefault(false)
+            val repoErr = modelRepo.lastError.value
+            val needsAuth = installed && (!hasCreds || repoErr == DynamicModelRepository.QUOTA_ERR_AUTH_REQUIRED)
+            val errMsg = when {
+                !installed -> AppLocalization.tr(appContext, "Local runtime is not installed.", "Ambiente local não instalado.")
+                needsAuth -> AppLocalization.tr(appContext, "Sign in to Antigravity to view plan limits.", "Faça login no Antigravity para ver os limites do plano.")
+                repoErr == DynamicModelRepository.QUOTA_ERR_NOT_INSTALLED -> AppLocalization.tr(appContext, "Local runtime is not installed.", "Ambiente local não instalado.")
+                !repoErr.isNullOrBlank() -> repoErr
+                else -> null
+            }
+            out.put("needsAuth", needsAuth)
+            out.put("error", errMsg ?: JSONObject.NULL)
+        } else {
+            out.put("needsAuth", false)
+        }
+        return out
     }
 
     private fun buildPromptWithAttachments(text: String, attachments: JSONArray): String {

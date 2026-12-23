@@ -109,7 +109,8 @@ fun PluginAuthModalSheet(
     onSubmitCode: (String) -> Unit,
     onRetry: (() -> Unit)?,
     onOpenTerminalFallback: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onAppResumed: (() -> Unit)? = null
 ) {
     if (phase is PluginAuthPhase.Idle) return
 
@@ -117,6 +118,7 @@ fun PluginAuthModalSheet(
     val isDark = LocalIsDarkTheme.current
     val authManager = remember(context) { AuthManager(context) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     var autoLaunchedUrl by remember { mutableStateOf<String?>(null) }
     var showCodePastePanel by remember { mutableStateOf(false) }
@@ -136,6 +138,18 @@ fun PluginAuthModalSheet(
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
+    }
+
+    DisposableEffect(lifecycleOwner, phase, onAppResumed) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+                phase is PluginAuthPhase.AwaitingBrowser
+            ) {
+                onAppResumed?.invoke()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(phase) {

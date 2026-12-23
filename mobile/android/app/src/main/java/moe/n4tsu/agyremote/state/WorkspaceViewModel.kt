@@ -1292,26 +1292,86 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     // MARK: plan limits
 
     private var lastQuotaAt = 0L
-    private var quotaLoading = false
+    var quotaLoading by mutableStateOf(false); private set
+    var quotaError by mutableStateOf<String?>(null); private set
+    var quotaNeedsAuth by mutableStateOf(false); private set
     private var quotaDismissals by mutableStateOf(store.quotaDismissals)
+
+    /** Aggregated per-turn token counts across the currently displayed chat. */
+    val activeChatTokens: moe.n4tsu.agyremote.net.TurnTokens?
+        get() {
+            var input = 0
+            var output = 0
+            var thinking = 0
+            var total = 0
+            var any = false
+            for (m in messages) {
+                val t = m.tokens ?: continue
+                if (!t.hasAny) continue
+                any = true
+                input += t.input
+                output += t.output
+                thinking += t.thinking
+                total += t.effectiveTotal
+            }
+            return if (any) moe.n4tsu.agyremote.net.TurnTokens(input, output, thinking, total) else null
+        }
+
+    /** Triggers local Antigravity sign-in modal from UsageSheet or other sheets. */
+    fun requestLocalSignIn() {
+        localAuthRequested = true
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { com.androidworkspace.chat.StreamJsonManager.getInstance(ctx).triggerAuthProbe() }
+        }
+    }
+
+    /** Refreshes local chat list and reloads a conversation (used after Live Voice updates/minimize/end). */
+    fun syncLocalConversation(conversationId: String?, openIfIdle: Boolean = true) {
+        viewModelScope.launch {
+            sync(PairedDevice.LOCAL_ENDPOINT_ID)
+            if (!conversationId.isNullOrBlank()) {
+                if (openIfIdle && (currentChatId == null || currentChatId == conversationId) && !isRunning) {
+                    currentChatId = conversationId
+                    viewingDraftKey = null
+                    loadChat(conversationId, quiet = false)
+                } else if (currentChatId == conversationId) {
+                    loadChat(conversationId, quiet = true)
+                }
+            }
+        }
+    }
 
     /** Re-reads plan limits from the selected computer; unforced reads at most once a minute. */
     fun refreshQuota(force: Boolean) {
         val d = selectedDevice ?: return
         if (quotaLoading) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastQuotaAt < 60_000) return
+        if (!force && limits != null && quotaError == null && now - lastQuotaAt < 60_000) return
         quotaLoading = true
+        if (force) quotaError = null
         lastQuotaAt = now
         viewModelScope.launch {
             try {
-                val r = client(d).limits(force) as? Result.Ok ?: return@launch
-                if (r.value.limits.isEmpty()) return@launch
-                if (limits?.limits != r.value.limits || limits?.credits != r.value.credits) {
-                    limits = r.value
-                    if (!d.isLocal && !d.isDemo) syncRemoteQuotaToWidgets(r.value)
+                when (val r = client(d).limits(force)) {
+                    is Result.Ok -> {
+                        if (r.value.limits.isNotEmpty()) {
+                            quotaNeedsAuth = false
+                            quotaError = null
+                            if (limits?.limits != r.value.limits || limits?.credits != r.value.credits) {
+                                limits = r.value
+                                if (!d.isLocal && !d.isDemo) syncRemoteQuotaToWidgets(r.value)
+                            }
+                            forgetRefilledDismissals()
+                        } else {
+                            quotaNeedsAuth = r.value.needsAuth
+                            quotaError = r.value.error
+                        }
+                    }
+                    is Result.Err -> {
+                        quotaNeedsAuth = false
+                        quotaError = Texts.error(ctx, r.error.code, r.error.message)
+                    }
                 }
-                forgetRefilledDismissals()
             } finally { quotaLoading = false }
         }
     }
@@ -1659,7 +1719,14 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         val draftKey = "draft-$requestId"
         val thinking = Texts.thinking(ctx)
         val user = Message(UUID.randomUUID().toString(), true, text, attachments)
-        val agent = Message(UUID.randomUUID().toString(), false, "", live = true, statusLabel = thinking)
+        val agent = Message(
+            UUID.randomUUID().toString(),
+            false,
+            "",
+            live = true,
+            statusLabel = thinking,
+            startedAtMs = System.currentTimeMillis(),
+        )
         val key = chatId ?: draftKey
         turnNoticeByChat.remove(key)
         messagesByChat[key] = messagesByChat[key].orEmpty() + user + agent
@@ -1774,6 +1841,9 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                 mutateAgent(t) { it.copy(plan = plan) }
             }
             "turn.context" -> if (ev.has("used") && ev.has("size")) usageByChat[t.cacheKey] = ContextUsage(ev.optLong("used"), ev.optLong("size"))
+            "turn.usage" -> moe.n4tsu.agyremote.net.TurnTokens.from(ev.optJSONObject("usage") ?: ev.optJSONObject("tokens") ?: ev)?.let { tok ->
+                mutateAgent(t) { it.copy(tokens = tok) }
+            }
             "turn.title" -> {
                 val title = ev.optString("title")
                 val cid = t.chatId
@@ -1792,11 +1862,17 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                 else ev.optString("message").ifEmpty { ev.optString("code") }.takeIf { it.isNotEmpty() }?.let(::toast)
             }
             "turn.finished" -> {
-                val secs = if (ev.has("seconds") && !ev.isNull("seconds")) ev.optDouble("seconds") else null
-                mutateAgent(t) { it.copy(seconds = secs) }
+                val secs = (if (ev.has("seconds") && !ev.isNull("seconds")) ev.optDouble("seconds") else null)
+                    ?: agentOf(t)?.startedAtMs?.let { ((System.currentTimeMillis() - it).coerceAtLeast(100L)) / 1000.0 }
+                val tok = moe.n4tsu.agyremote.net.TurnTokens.from(ev.optJSONObject("usage") ?: ev.optJSONObject("tokens"))
+                mutateAgent(t) { it.copy(seconds = secs ?: it.seconds, tokens = tok ?: it.tokens) }
                 finish(requestId)
             }
-            "turn.stopped" -> finish(requestId)
+            "turn.stopped" -> {
+                val secs = agentOf(t)?.startedAtMs?.let { ((System.currentTimeMillis() - it) / 1000.0).takeIf { s -> s >= 0.2 } }
+                if (secs != null) mutateAgent(t) { it.copy(seconds = it.seconds ?: secs) }
+                finish(requestId)
+            }
             "turn.failed" -> {
                 val e = ApiError.from(JSONObject().put("ok", false).put("error", ev.optJSONObject("error") ?: JSONObject())) ?: ApiError("internal", "")
                 if (e.code == "local_setup_required") localSetupRequested = true

@@ -1,6 +1,8 @@
 package com.androidworkspace.runtime
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
@@ -178,6 +180,12 @@ class AuthManager(private val context: Context) {
      */
     fun extractAuthCode(input: String): String = Companion.extractAuthCode(input)
 
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
+
     /**
      * Launches the OAuth URL in a Chrome Custom Tab directly over the application window.
      */
@@ -187,22 +195,28 @@ class AuthManager(private val context: Context) {
             Log.w(TAG, "Blocked non-https or invalid OAuth URL in launchCustomTab")
             return
         }
+        val activity = context.findActivity()
+        val launchContext = activity ?: context
         try {
             val customTabsIntent = CustomTabsIntent.Builder()
                 .setShowTitle(true)
                 .setUrlBarHidingEnabled(false)
                 .build()
 
-            // FLAG_ACTIVITY_NEW_TASK is required when launching from Application context
-            customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            customTabsIntent.launchUrl(context, parsedUri)
+            if (activity == null) {
+                // FLAG_ACTIVITY_NEW_TASK is only required when launching from a non-Activity context.
+                customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            customTabsIntent.launchUrl(launchContext, parsedUri)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to launch Custom Tab, falling back to standard VIEW Intent", e)
             try {
                 val fallbackIntent = Intent(Intent.ACTION_VIEW, parsedUri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (activity == null) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 }
-                context.startActivity(fallbackIntent)
+                launchContext.startActivity(fallbackIntent)
             } catch (fallbackEx: Exception) {
                 Log.e(TAG, "Failed fallback browser launch", fallbackEx)
             }
