@@ -27,7 +27,10 @@ data class AccountProfile(
 object AccountProfileResolver {
 
     private const val MAX_FILE_BYTES = 256 * 1024L
-    private const val USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
+    private const val USERINFO_V3_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
+    private const val USERINFO_V2_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
+    private const val DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)"
+    private const val GITHUB_USER_URL = "https://api.github.com/user"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 5_000
 
@@ -35,28 +38,46 @@ object AccountProfileResolver {
     private val ACCESS_TOKEN_PATTERN = Regex("""ya29\.[A-Za-z0-9._-]+""")
     private val ALPHA_WORD_PATTERN = Regex("""^\p{L}{2,}$""")
 
+    private val WORKSPACE_PLUGINS = listOf("gdrive", "gdocs", "gmail", "gcalendar", "gsheets", "gslides")
+
     private val CANDIDATE_RELATIVE_PATHS = listOf(
         ".gemini/antigravity-cli/antigravity-oauth-token",
         ".gemini/antigravity-cli/account.json",
         ".gemini/antigravity-cli/user.json",
         ".gemini/antigravity-cli/profile.json",
+        ".gemini/antigravity/oauth_creds.json",
+        ".gemini/antigravity/account.json",
+        ".gemini/antigravity/user.json",
+        ".gemini/antigravity/profile.json",
         ".gemini/google_accounts.json",
         ".gemini/oauth_creds.json",
         ".gemini/settings.json",
+        ".gemini/antigravity/plugin_data/gdrive/token.json",
+        ".gemini/antigravity/plugin_data/gdocs/token.json",
+        ".gemini/antigravity/plugin_data/gmail/token.json",
+        ".gemini/antigravity/plugin_data/gcalendar/token.json",
+        ".gemini/antigravity/plugin_data/gsheets/token.json",
+        ".gemini/antigravity/plugin_data/gslides/token.json",
         ".codex/auth.json"
     )
 
     private val CANDIDATE_DIRS = listOf(
         ".config/antigravity",
-        ".config/agy"
+        ".config/agy",
+        ".gemini/antigravity"
     )
 
     suspend fun resolve(context: Context, allowNetwork: Boolean = true): AccountProfile? =
         withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
             val appSettings = AppSettings.getInstance(appCtx)
+            if (appSettings.isUserDisplayNameManual.value && !appSettings.userDisplayName.value.isNullOrBlank()) {
+                return@withContext AccountProfile(appSettings.userDisplayName.value, appSettings.userAccountEmail.value)
+            }
+
             val homeDir = File(appCtx.filesDir, "home")
             val extraDirs = listOf(File(appCtx.filesDir, "alpine/root"))
+            val roots = uniqueRoots(homeDir, extraDirs)
 
             val fromFiles = resolveFromFiles(homeDir, extraDirs)
             val fileDisplayName = fromFiles?.displayName?.trim()?.ifBlank { null }
@@ -67,30 +88,78 @@ object AccountProfileResolver {
                 return@withContext AccountProfile(fileDisplayName, fileEmail)
             }
 
+            var resolvedName: String? = null
+            var resolvedEmail: String? = fileEmail
+
             if (allowNetwork) {
-                val accessToken = findAccessToken(homeDir, extraDirs)
-                if (!accessToken.isNullOrBlank()) {
-                    val remote = fetchGoogleUserInfo(accessToken)
-                    if (remote != null) {
-                        val name = remote.displayName?.trim()?.ifBlank { null }
-                            ?: remote.email?.let(::deriveNameFromEmail)
-                        val email = remote.email?.trim()?.ifBlank { null } ?: fileEmail
-                        if (!name.isNullOrBlank() || !email.isNullOrBlank()) {
-                            appSettings.setUserAccountProfile(name, email)
-                            return@withContext AccountProfile(name, email)
+                val tokens = findAccessTokens(homeDir, extraDirs)
+                for ((_, accessToken) in tokens) {
+                    val remote = fetchGoogleUserInfo(accessToken) ?: continue
+                    val name = remote.displayName?.trim()?.ifBlank { null }
+                    val email = remote.email?.trim()?.ifBlank { null }
+                    if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) {
+                        resolvedEmail = email
+                    }
+                    if (!name.isNullOrBlank()) {
+                        resolvedName = name
+                        break
+                    }
+                }
+
+                if (resolvedName.isNullOrBlank()) {
+                    val driveCandidates = tokens.filter { (tag, _) -> tag == "gdrive" || tag == "agy" }
+                    for ((_, accessToken) in driveCandidates) {
+                        val about = fetchDriveAboutProfile(accessToken) ?: continue
+                        val name = about.displayName?.trim()?.ifBlank { null }
+                        val email = about.email?.trim()?.ifBlank { null }
+                        if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) {
+                            resolvedEmail = email
+                        }
+                        if (!name.isNullOrBlank()) {
+                            resolvedName = name
+                            break
                         }
                     }
                 }
             }
 
-            val derived = fileEmail?.let(::deriveNameFromEmail)
-            if (!derived.isNullOrBlank() || !fileEmail.isNullOrBlank()) {
+            if (resolvedName.isNullOrBlank()) {
+                resolvedName = findGitConfigName(roots)
+            }
+
+            if (resolvedName.isNullOrBlank() && allowNetwork) {
+                val ghToken = findGithubToken(roots)
+                if (!ghToken.isNullOrBlank()) {
+                    val ghProfile = fetchGithubProfile(ghToken)
+                    val name = ghProfile?.displayName?.trim()?.ifBlank { null }
+                    val email = ghProfile?.email?.trim()?.ifBlank { null }
+                    if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) {
+                        resolvedEmail = email
+                    }
+                    if (!name.isNullOrBlank()) {
+                        resolvedName = name
+                    }
+                }
+            }
+
+            if (!resolvedName.isNullOrBlank()) {
+                appSettings.setUserAccountProfile(resolvedName, resolvedEmail ?: appSettings.userAccountEmail.value)
+                return@withContext AccountProfile(resolvedName, resolvedEmail)
+            }
+
+            val derived = resolvedEmail?.let(::deriveNameFromEmail)
+            if (!derived.isNullOrBlank() || !resolvedEmail.isNullOrBlank()) {
                 val cachedName = derived ?: appSettings.userDisplayName.value
-                appSettings.setUserAccountProfile(cachedName, fileEmail)
-                return@withContext AccountProfile(cachedName, fileEmail)
+                appSettings.setUserAccountProfile(cachedName, resolvedEmail)
+                return@withContext AccountProfile(cachedName, resolvedEmail)
             }
 
             null
+        }
+
+    private fun uniqueRoots(homeDir: File, extraDirs: List<File>): List<File> =
+        (listOf(homeDir) + extraDirs).distinctBy {
+            runCatching { it.canonicalPath }.getOrDefault(it.absolutePath)
         }
 
     internal fun resolveFromFiles(homeDir: File, extraDirs: List<File> = emptyList()): AccountProfile? {
@@ -260,22 +329,108 @@ object AccountProfileResolver {
         return null
     }
 
-    private fun findAccessToken(homeDir: File, extraDirs: List<File>): String? {
-        val roots = (listOf(homeDir) + extraDirs).distinctBy {
-            runCatching { it.canonicalPath }.getOrDefault(it.absolutePath)
+    private fun findAccessTokens(homeDir: File, extraDirs: List<File>): List<Pair<String, String>> {
+        val roots = uniqueRoots(homeDir, extraDirs)
+        val candidates = buildList<Pair<String, String>> {
+            add("agy" to ".gemini/antigravity-cli/antigravity-oauth-token")
+            add("gdrive" to ".gemini/antigravity/plugin_data/gdrive/token.json")
+            for (plugin in WORKSPACE_PLUGINS) {
+                if (plugin != "gdrive") {
+                    add("workspace" to ".gemini/antigravity/plugin_data/$plugin/token.json")
+                }
+            }
+            add("gemini" to ".gemini/antigravity/oauth_creds.json")
+            add("gemini" to ".gemini/oauth_creds.json")
         }
-        val relPaths = listOf(
-            ".gemini/antigravity-cli/antigravity-oauth-token",
-            ".gemini/oauth_creds.json"
-        )
+        val seen = LinkedHashSet<String>()
+        val result = ArrayList<Pair<String, String>>()
         for (root in roots) {
-            for (rel in relPaths) {
+            for ((tag, rel) in candidates) {
                 val f = File(root, rel)
                 if (!f.exists() || !f.isFile || f.length() <= 0L || f.length() > MAX_FILE_BYTES) continue
                 val text = runCatching { f.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
                 val token = extractAccessToken(text)
-                if (!token.isNullOrBlank()) return token
+                if (!token.isNullOrBlank() && seen.add(token)) {
+                    result.add(tag to token)
+                }
             }
+        }
+        return result
+    }
+
+    internal fun extractDriveAboutProfile(raw: String): AccountProfile? {
+        val obj = runCatching { JSONObject(raw.trim()) }.getOrNull() ?: return null
+        val user = obj.optJSONObject("user") ?: return null
+        val name = cleanName(
+            firstNonBlank(
+                user.optStringOrNull("displayName"),
+                user.optStringOrNull("display_name"),
+                user.optStringOrNull("name")
+            )
+        )
+        val email = cleanEmail(
+            firstNonBlank(
+                user.optStringOrNull("emailAddress"),
+                user.optStringOrNull("email")
+            )
+        )
+        return if (name != null || email != null) AccountProfile(name, email) else null
+    }
+
+    internal fun extractGitConfigName(raw: String): String? {
+        var inUserSection = false
+        for (line in raw.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith(";")) continue
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                val section = trimmed.substring(1, trimmed.length - 1).trim()
+                inUserSection = section.equals("user", ignoreCase = true)
+                continue
+            }
+            if (inUserSection && trimmed.contains("=")) {
+                val key = trimmed.substringBefore("=").trim()
+                if (key.equals("name", ignoreCase = true)) {
+                    val value = trimmed.substringAfter("=").trim().trim('"', '\'')
+                    return cleanName(value)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun findGitConfigName(roots: List<File>): String? {
+        for (root in roots) {
+            val f = File(root, ".gitconfig")
+            if (!f.exists() || !f.isFile || f.length() <= 0L || f.length() > MAX_FILE_BYTES) continue
+            val text = runCatching { f.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+            extractGitConfigName(text)?.let { return it }
+        }
+        return null
+    }
+
+    internal fun extractGithubToken(hostsYml: String): String? {
+        var inGithub = false
+        for (line in hostsYml.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            if (!line.startsWith(" ") && !line.startsWith("\t") && trimmed.endsWith(":")) {
+                inGithub = trimmed.removeSuffix(":").equals("github.com", ignoreCase = true)
+                continue
+            }
+            if (inGithub && trimmed.startsWith("oauth_token:", ignoreCase = true)) {
+                val value = trimmed.substringAfter(":").trim().trim('"', '\'')
+                if (value.isNotBlank() && value.length >= 10) return value
+            }
+        }
+        return null
+    }
+
+    private fun findGithubToken(roots: List<File>): String? {
+        for (root in roots) {
+            val f = File(root, ".config/gh/hosts.yml")
+            if (!f.exists() || !f.isFile || f.length() <= 0L || f.length() > MAX_FILE_BYTES) continue
+            val text = runCatching { f.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+            extractGithubToken(text)?.let { return it }
         }
         return null
     }
@@ -315,17 +470,52 @@ object AccountProfileResolver {
     }
 
     private fun fetchGoogleUserInfo(accessToken: String): AccountProfile? {
+        fetchJsonWithBearer(USERINFO_V3_URL, accessToken)?.let { body ->
+            extractFromJsonText(body)?.let { if (!it.displayName.isNullOrBlank() || !it.email.isNullOrBlank()) return it }
+        }
+        fetchJsonWithBearer(USERINFO_V2_URL, accessToken)?.let { body ->
+            extractFromJsonText(body)?.let { if (!it.displayName.isNullOrBlank() || !it.email.isNullOrBlank()) return it }
+        }
+        return null
+    }
+
+    private fun fetchDriveAboutProfile(accessToken: String): AccountProfile? {
+        val body = fetchJsonWithBearer(DRIVE_ABOUT_URL, accessToken) ?: return null
+        return extractDriveAboutProfile(body)
+    }
+
+    private fun fetchGithubProfile(githubToken: String): AccountProfile? {
+        val body = fetchJsonWithBearer(
+            url = GITHUB_USER_URL,
+            bearerToken = githubToken,
+            accept = "application/vnd.github+json",
+            userAgent = "AGY-Remote"
+        ) ?: return null
+        val obj = runCatching { JSONObject(body.trim()) }.getOrNull() ?: return null
+        // Use real full name only — never fall back to GitHub login handle.
+        val name = cleanName(obj.optStringOrNull("name"))
+        val email = cleanEmail(obj.optStringOrNull("email"))
+        return if (name != null || email != null) AccountProfile(name, email) else null
+    }
+
+    private fun fetchJsonWithBearer(
+        url: String,
+        bearerToken: String,
+        accept: String = "application/json",
+        userAgent: String? = null
+    ): String? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(USERINFO_URL).openConnection() as HttpURLConnection).apply {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("Authorization", "Bearer $accessToken")
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer $bearerToken")
+                setRequestProperty("Accept", accept)
+                if (!userAgent.isNullOrBlank()) setRequestProperty("User-Agent", userAgent)
             }
             if (conn.responseCode !in 200..299) return null
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val buf = CharArray(8192)
                 val sb = StringBuilder()
                 var read: Int
@@ -334,7 +524,6 @@ object AccountProfileResolver {
                 }
                 sb.toString()
             }
-            extractFromJsonText(body)
         } catch (_: Exception) {
             null
         } finally {

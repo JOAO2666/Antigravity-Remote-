@@ -431,9 +431,12 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
                         vm,
                         composer.value.text.isBlank(),
                         onProject = onMenu,
+                        keyboardUp = keyboardUp,
                         modifier = Modifier
                             .fillMaxSize()
                             .readableWidth()
+                            .imePadding()
+                            .navigationBarsPadding()
                             .padding(
                                 top = statusTop + Metrics.HEADER_HEIGHT.dp,
                                 bottom = with(density) { composerHeight.toDp() } + 8.dp,

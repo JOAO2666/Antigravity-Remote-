@@ -81,4 +81,43 @@ class AccountProfileResolverTest {
         assertEquals("João Emanuel", resolved?.displayName)
         assertEquals("joao.emanuel@gmail.com", resolved?.email)
     }
+
+    @Test
+    fun extractsDriveAboutProfileAndGitConfigAndGithubToken() {
+        val aboutJson = """{"user":{"displayName":"João Emanuel","emailAddress":"joao.emanuel@gmail.com"}}"""
+        val about = AccountProfileResolver.extractDriveAboutProfile(aboutJson)
+        assertEquals("João Emanuel", about?.displayName)
+        assertEquals("joao.emanuel@gmail.com", about?.email)
+        assertNull(AccountProfileResolver.extractDriveAboutProfile("""{"other":{}}"""))
+
+        val gitconfig = """
+            [core]
+                editor = nano
+            [user]
+                name = João Emanuel
+                email = joao@example.com
+        """.trimIndent()
+        assertEquals("João Emanuel", AccountProfileResolver.extractGitConfigName(gitconfig))
+        assertNull(AccountProfileResolver.extractGitConfigName("[core]\n\tname = NotUser"))
+
+        val hostsYml = """
+            github.com:
+                oauth_token: gho_1234567890abcdef
+                user: JOAO2666
+        """.trimIndent()
+        assertEquals("gho_1234567890abcdef", AccountProfileResolver.extractGithubToken(hostsYml))
+        assertNull(AccountProfileResolver.extractGithubToken("gitlab.com:\n    oauth_token: glpat_1234567890"))
+    }
+
+    @Test
+    fun resolvesProfileFromGoogleDrivePluginTokenFile() {
+        val home = tempFolder.newFolder("home_drive")
+        val driveDir = File(home, ".gemini/antigravity/plugin_data/gdrive").apply { mkdirs() }
+        val jwt = buildJwt("""{"name":"João Emanuel","email":"joao.emanuel@gmail.com"}""")
+        File(driveDir, "token.json").writeText("""{"access_token":"ya29.fake","id_token":"$jwt"}""")
+
+        val resolved = AccountProfileResolver.resolveFromFiles(home)
+        assertEquals("João Emanuel", resolved?.displayName)
+        assertEquals("joao.emanuel@gmail.com", resolved?.email)
+    }
 }

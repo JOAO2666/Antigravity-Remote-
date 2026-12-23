@@ -109,6 +109,19 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeLocalSetupRequest() { localSetupRequested = false }
     fun consumeLocalAuthRequest() { localAuthRequested = false }
     var userDisplayName by mutableStateOf(appSettings.userDisplayName.value); private set
+    var homePromptIndex by mutableStateOf(advanceHomePromptIndex()); private set
+    private fun advanceHomePromptIndex(): Int {
+        val next = (store.homePromptIndex + 1).mod(moe.n4tsu.agyremote.ui.chat.HomePrompts.COUNT)
+        store.homePromptIndex = next
+        return next
+    }
+    fun updateUserDisplayName(name: String?) {
+        appSettings.setManualUserDisplayName(name)
+        userDisplayName = appSettings.userDisplayName.value
+        if (name.isNullOrBlank()) {
+            refreshLocalAccountProfile(forceNetwork = true)
+        }
+    }
     fun isDefaultLocalFolder(name: String?): Boolean =
         name.isNullOrBlank() || name.equals("Default Home", ignoreCase = true) || name.equals("home", ignoreCase = true)
     fun refreshLocalAccountProfile(forceNetwork: Boolean = false) {
@@ -143,6 +156,11 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { store.secretKeyHex = it }
         }
         clientEndpointId = id?.optString("endpoint_id").orEmpty()
+        viewModelScope.launch {
+            appSettings.userDisplayName.collect { name ->
+                if (name != userDisplayName) userDisplayName = name
+            }
+        }
     }
 
     // MARK: settings
@@ -1345,6 +1363,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                                 setModel(models.firstOrNull { it.id == defs.model }?.id ?: models[0].id)
                             }
                             validateEffort(defs.effort)
+                            if (userDisplayName.isNullOrBlank() && !r.value.needsAuth) refreshLocalAccountProfile(forceNetwork = true)
                             if (limits == null && !r.value.needsAuth) refreshQuota(false)
                         }
                         is Result.Err -> {
@@ -1431,6 +1450,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                                 limits = r.value
                                 if (!d.isLocal && !d.isDemo) syncRemoteQuotaToWidgets(r.value)
                             }
+                            if (d.isLocal && userDisplayName.isNullOrBlank()) refreshLocalAccountProfile(forceNetwork = true)
                             forgetRefilledDismissals()
                         } else {
                             quotaNeedsAuth = r.value.needsAuth
@@ -1487,6 +1507,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startNewChat(folder: Folder?) {
         Haptics.light(ctx)
+        homePromptIndex = advanceHomePromptIndex()
         if (folder != null) {
             setFolderPath(folder.path)
             if (device(folder.host) != null) selectDeviceQuietly(folder.host)

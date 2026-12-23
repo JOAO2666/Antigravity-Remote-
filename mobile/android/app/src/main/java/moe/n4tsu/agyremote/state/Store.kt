@@ -195,6 +195,11 @@ class Store(context: Context) {
         get() = prefs.getStringSet("openFolders", null)?.toSet()
         set(v) = prefs.edit().putStringSet("openFolders", v).apply()
 
+    /** Rotating home-screen prompt counter incremented on cold launches and new chats. */
+    var homePromptIndex: Int
+        get() = prefs.getInt("homePromptIndex", -1)
+        set(v) = prefs.edit().putInt("homePromptIndex", v).apply()
+
     /** Onboarding flag, or null when never written (iOS: paired before the flow counts as done). */
     val onboardingStored: Boolean get() = prefs.contains("onboardingDone")
 

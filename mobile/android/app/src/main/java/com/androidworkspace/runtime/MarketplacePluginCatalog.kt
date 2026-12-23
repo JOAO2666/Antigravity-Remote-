@@ -514,8 +514,15 @@ object MarketplacePluginCatalog {
         tokenContents: List<String>
     ): Boolean {
         val pluginDataDir = File(homeDir, ".gemini/antigravity/plugin_data/$pluginId")
+        val explicitTokenFile = File(pluginDataDir, "token.json")
+        if (explicitTokenFile.exists() && explicitTokenFile.isFile && explicitTokenFile.length() > 10L) {
+            val text = runCatching { explicitTokenFile.readText(Charsets.UTF_8).lowercase(Locale.ROOT) }.getOrDefault("")
+            if (text.contains("token") || text.contains("refresh_token") || text.contains("access_token")) {
+                return true
+            }
+        }
         val hasPluginDataCred = pluginDataDir.exists() && pluginDataDir.isDirectory &&
-            pluginDataDir.walkTopDown().maxDepth(2).any { f ->
+            pluginDataDir.walkTopDown().maxDepth(3).any { f ->
                 if (!f.isFile || f.length() == 0L) return@any false
                 val name = f.name.lowercase(Locale.ROOT)
                 val looksLikeCredFile = name.contains("token") || name.contains("cred") || name.contains("oauth")

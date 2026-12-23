@@ -185,6 +185,11 @@ class AppSettings(private val context: Context) {
     )
     val userAccountEmail: StateFlow<String?> = _userAccountEmail.asStateFlow()
 
+    private val _isUserDisplayNameManual = MutableStateFlow(
+        prefs.getBoolean(KEY_USER_DISPLAY_NAME_MANUAL, false)
+    )
+    val isUserDisplayNameManual: StateFlow<Boolean> = _isUserDisplayNameManual.asStateFlow()
+
     fun setModel(model: String) {
         val old = _selectedModel.value
         prefs.edit().putString(KEY_MODEL, model).apply()
@@ -407,19 +412,40 @@ class AppSettings(private val context: Context) {
     fun setUserAccountProfile(displayName: String?, email: String?) {
         val cleanName = displayName?.trim()?.ifBlank { null }
         val cleanEmail = email?.trim()?.ifBlank { null }
+        val keepManualName = _isUserDisplayNameManual.value && !_userDisplayName.value.isNullOrBlank()
+        val effectiveName = if (keepManualName) _userDisplayName.value else cleanName
         prefs.edit().apply {
-            if (cleanName != null) putString(KEY_USER_DISPLAY_NAME, cleanName) else remove(KEY_USER_DISPLAY_NAME)
+            if (!keepManualName) {
+                if (effectiveName != null) putString(KEY_USER_DISPLAY_NAME, effectiveName) else remove(KEY_USER_DISPLAY_NAME)
+            }
             if (cleanEmail != null) putString(KEY_USER_ACCOUNT_EMAIL, cleanEmail) else remove(KEY_USER_ACCOUNT_EMAIL)
         }.apply()
-        _userDisplayName.value = cleanName
+        if (!keepManualName) _userDisplayName.value = effectiveName
         _userAccountEmail.value = cleanEmail
+    }
+
+    fun setManualUserDisplayName(name: String?) {
+        val cleanName = name?.trim()?.ifBlank { null }
+        prefs.edit().apply {
+            if (cleanName != null) {
+                putString(KEY_USER_DISPLAY_NAME, cleanName)
+                putBoolean(KEY_USER_DISPLAY_NAME_MANUAL, true)
+            } else {
+                remove(KEY_USER_DISPLAY_NAME)
+                putBoolean(KEY_USER_DISPLAY_NAME_MANUAL, false)
+            }
+        }.apply()
+        _isUserDisplayNameManual.value = cleanName != null
+        _userDisplayName.value = cleanName
     }
 
     fun clearUserAccountProfile() {
         prefs.edit()
             .remove(KEY_USER_DISPLAY_NAME)
             .remove(KEY_USER_ACCOUNT_EMAIL)
+            .remove(KEY_USER_DISPLAY_NAME_MANUAL)
             .apply()
+        _isUserDisplayNameManual.value = false
         _userDisplayName.value = null
         _userAccountEmail.value = null
     }
@@ -466,6 +492,7 @@ class AppSettings(private val context: Context) {
         private const val KEY_CUSTOM_INSTRUCTIONS_TEXT = "pref_custom_instructions_text"
         private const val KEY_USER_DISPLAY_NAME = "pref_user_display_name"
         private const val KEY_USER_ACCOUNT_EMAIL = "pref_user_account_email"
+        private const val KEY_USER_DISPLAY_NAME_MANUAL = "pref_user_display_name_manual"
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"

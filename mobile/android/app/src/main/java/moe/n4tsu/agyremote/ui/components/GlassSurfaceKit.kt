@@ -305,20 +305,20 @@ fun GlassModalHeader(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (leading != null) {
-            Box(Modifier.align(Alignment.CenterStart)) { leading() }
+            leading()
         }
         Column(
-            Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 76.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.weight(1f),
+            horizontalAlignment = if (leading != null) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(
                 text = title,
@@ -338,7 +338,6 @@ fun GlassModalHeader(
         LiquidButton(
             onClick = onDone,
             backdrop = rememberGlassBackdrop(),
-            modifier = Modifier.align(Alignment.CenterEnd),
             height = 38.dp,
             surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f),
         ) {

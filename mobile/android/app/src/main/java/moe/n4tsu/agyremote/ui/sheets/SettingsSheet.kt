@@ -443,6 +443,73 @@ private fun AppearancePage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: (
             }
         })
         SectionFooter(stringResource(R.string.random_picks_a_different_shape_each_time_the_age))
+
+        var editingName by remember { mutableStateOf(false) }
+        var nameDraft by remember { mutableStateOf(vm.userDisplayName.orEmpty()) }
+        SectionHeader(com.androidworkspace.ui.i18n.t("Account", "Conta"))
+        Group(listOf {
+            SheetRow(
+                com.androidworkspace.ui.i18n.t("Home greeting name", "Nome na tela inicial"),
+                value = vm.userDisplayName?.ifBlank { null } ?: com.androidworkspace.ui.i18n.t("Auto", "Automático"),
+                chevron = true,
+                onClick = {
+                    nameDraft = vm.userDisplayName.orEmpty()
+                    editingName = true
+                }
+            )
+        }, inset = 20.dp)
+        if (editingName) {
+            AlertDialog(
+                onDismissRequest = { editingName = false },
+                containerColor = SheetColors.background,
+                title = {
+                    Text(
+                        com.androidworkspace.ui.i18n.t("Home greeting name", "Nome na tela inicial"),
+                        color = c.onSurface,
+                        style = AppType.sans(17f, FontWeight.SemiBold),
+                    )
+                },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(com.androidworkspace.ui.i18n.t("e.g. João Emanuel", "ex: João Emanuel"))
+                        },
+                        supportingText = {
+                            Text(
+                                com.androidworkspace.ui.i18n.t(
+                                    "Leave blank to detect automatically from Antigravity or connected plugins.",
+                                    "Deixe em branco para detectar automaticamente pelo Antigravity ou plugins conectados."
+                                )
+                            )
+                        },
+                    )
+                },
+                confirmButton = {
+                    TextButton({
+                        vm.updateUserDisplayName(nameDraft.trim().ifBlank { null })
+                        editingName = false
+                    }) {
+                        Text(com.androidworkspace.ui.i18n.t("Save", "Salvar"), color = c.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton({
+                            vm.updateUserDisplayName(null)
+                            editingName = false
+                        }) {
+                            Text(com.androidworkspace.ui.i18n.t("Auto", "Automático"), color = c.onSurfaceVariant)
+                        }
+                        TextButton({ editingName = false }) {
+                            Text(stringResource(R.string.cancel), color = c.onSurface)
+                        }
+                    }
+                },
+            )
+        }
     }
 }
 

@@ -77,8 +77,15 @@ import moe.n4tsu.agyremote.ui.workspace.stackLabel
  * three recent chats just above the composer. Folder/workspace navigation lives in the menu drawer.
  */
 @Composable
-fun ZeroStateView(vm: WorkspaceViewModel, draftEmpty: Boolean, @Suppress("UNUSED_PARAMETER") onProject: () -> Unit, modifier: Modifier = Modifier) {
+fun ZeroStateView(
+    vm: WorkspaceViewModel,
+    draftEmpty: Boolean,
+    @Suppress("UNUSED_PARAMETER") onProject: () -> Unit,
+    modifier: Modifier = Modifier,
+    keyboardUp: Boolean = false,
+) {
     val c = LocalAppColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val folderPath = vm.currentFolderEntry?.path
     val recent = remember(vm.chats.toList(), folderPath) {
         val inFolder = vm.chats.filter { it.folder == folderPath }
@@ -86,26 +93,32 @@ fun ZeroStateView(vm: WorkspaceViewModel, draftEmpty: Boolean, @Suppress("UNUSED
     }
     val entered = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entered.animateTo(1f, Motion.spring(0.52f, 0.92f)) }
-    val greeting = vm.userDisplayName?.trim()?.takeIf { it.isNotEmpty() }?.let {
-        androidx.compose.ui.res.stringResource(moe.n4tsu.agyremote.R.string.home_greeting_named, it)
-    } ?: androidx.compose.ui.res.stringResource(moe.n4tsu.agyremote.R.string.home_greeting_generic)
-    val headline = androidx.compose.ui.res.stringResource(moe.n4tsu.agyremote.R.string.home_prompt_headline)
-    val greetingBrush = remember(c.primary) {
+    val isPt = remember(context, vm.appLanguage) {
+        com.androidworkspace.ui.i18n.AppLocalization.isPortuguese(context)
+    }
+    val prompt = remember(vm.homePromptIndex, vm.userDisplayName, isPt) {
+        HomePrompts.resolve(vm.homePromptIndex, vm.userDisplayName, isPt)
+    }
+    val greetingBrush = remember(c.isDark, c.connectedGreen) {
         androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(
-                moe.n4tsu.agyremote.ui.theme.Brand.sky,
-                c.primary,
-                moe.n4tsu.agyremote.ui.theme.Brand.violet,
-            )
+            if (c.isDark) {
+                listOf(c.connectedGreen, moe.n4tsu.agyremote.ui.theme.Brand.mint, Color(0xFFA7F3D0))
+            } else {
+                listOf(c.connectedGreen, Color(0xFF0F766E), Color(0xFF10B981))
+            }
         )
     }
+    val bottomPad by animateDpAsState(if (keyboardUp) 10.dp else 22.dp, Motion.inputMorph(), label = "zeroBottom")
+    val headlineSize by animateFloatAsState(if (keyboardUp) 24f else 30f, Motion.inputMorph(), label = "headlineSize")
+    val headlineLineHeight by animateFloatAsState(if (keyboardUp) 30f else 36f, Motion.inputMorph(), label = "headlineLine")
+    val showRecent = recent.isNotEmpty() && !keyboardUp
     AnimatedVisibility(
         draftEmpty, modifier,
         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 40 },
         exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 40 },
     ) {
         Column(
-            Modifier.padding(start = 28.dp, end = 28.dp, bottom = 22.dp),
+            Modifier.padding(start = 28.dp, end = 28.dp, bottom = bottomPad),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
@@ -125,25 +138,25 @@ fun ZeroStateView(vm: WorkspaceViewModel, draftEmpty: Boolean, @Suppress("UNUSED
                         androidx.compose.material.icons.Icons.Outlined.AutoAwesome,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
-                        tint = c.primary,
+                        tint = c.connectedGreen,
                     )
                     Text(
-                        text = greeting,
+                        text = prompt.greeting,
                         style = AppType.sans(20f, FontWeight.Medium).copy(brush = greetingBrush),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
-                    text = headline,
-                    style = AppType.sans(30f, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
-                        lineHeight = androidx.compose.ui.unit.TextUnit(36f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    text = prompt.headline,
+                    style = AppType.sans(headlineSize, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
+                        lineHeight = androidx.compose.ui.unit.TextUnit(headlineLineHeight, androidx.compose.ui.unit.TextUnitType.Sp),
                         letterSpacing = androidx.compose.ui.unit.TextUnit(-0.4f, androidx.compose.ui.unit.TextUnitType.Sp),
                     ),
                 )
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(if (recent.isEmpty()) 1.15f else 0.7f))
-            if (recent.isNotEmpty()) {
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(if (showRecent) 0.7f else 1.15f))
+            if (showRecent) {
                 Column(
                     Modifier.padding(start = 6.dp, end = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),

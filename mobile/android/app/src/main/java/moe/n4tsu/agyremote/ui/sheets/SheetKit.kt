@@ -172,7 +172,13 @@ fun SheetBar(
                 }
             }
         }
-        Text(title, style = AppType.sans(17f, FontWeight.SemiBold, c.onSurface), modifier = Modifier.align(Alignment.Center), maxLines = 1)
+        Text(
+            title,
+            style = AppType.sans(17f, FontWeight.SemiBold, c.onSurface),
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 92.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (onDone != null) {
             moe.n4tsu.agyremote.ui.components.liquid.LiquidButton(onDone, moe.n4tsu.agyremote.ui.components.rememberGlassBackdrop(), Modifier.align(Alignment.CenterEnd),
                 height = 40.dp, surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f)) {

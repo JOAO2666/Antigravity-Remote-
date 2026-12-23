@@ -144,25 +144,9 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onD
                 SheetBar(
                     stringResource(R.string.select_model),
                     onDone = onDismiss,
-                    onRefresh = { vm.refreshModels(true) },
-                    refreshing = vm.modelsLoading,
                 )
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    if (vm.modelsLoading) {
-                        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth().height(3.dp),
-                                color = c.primary,
-                                trackColor = c.onSurface.copy(alpha = 0.08f),
-                                strokeCap = StrokeCap.Round,
-                            )
-                            Text(
-                                stringResource(R.string.updating_models),
-                                style = AppType.sans(12.5f, color = c.onSurfaceVariant),
-                            )
-                        }
-                    }
-                    if (vm.modelsNeedsAuth && onSignIn != null) {
+                    if (vm.models.isEmpty() && vm.modelsNeedsAuth && onSignIn != null) {
                         Group(listOf(
                             {
                                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -190,7 +174,7 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onD
                                 )
                             },
                         ), inset = 20.dp)
-                    } else if (!vm.modelsError.isNullOrBlank()) {
+                    } else if (vm.models.isEmpty() && !vm.modelsError.isNullOrBlank()) {
                         Group(listOf(
                             {
                                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -231,18 +215,8 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onD
                 SheetBar(
                     stringResource(R.string.more_models),
                     onBack = { page = "main" },
-                    onRefresh = { vm.refreshModels(true) },
-                    refreshing = vm.modelsLoading,
                 )
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (vm.modelsLoading) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(3.dp),
-                            color = c.primary,
-                            trackColor = c.onSurface.copy(alpha = 0.08f),
-                            strokeCap = StrokeCap.Round,
-                        )
-                    }
                     Group(more.map { m -> { CheckRow(m.name, m.id == vm.selectedModel?.id) { vm.selectModel(m); closeSheet() } } }, inset = 20.dp)
                 }
             }
@@ -513,7 +487,7 @@ fun AddSheet(
                 SheetBar(stringResource(R.string.add_to_agy), onDone = onDismiss)
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 24.dp).navigationBarsPadding()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Tile(Icons.Filled.CameraAlt, c.ramp[1], stringResource(R.string.camera), Modifier.weight(1f)) { camera.launch(null) }
+                        Tile(Icons.Filled.CameraAlt, c.primary, stringResource(R.string.camera), Modifier.weight(1f)) { camera.launch(null) }
                         Tile(Icons.Filled.PhotoLibrary, c.ramp[2], stringResource(R.string.photos), Modifier.weight(1f)) {
                             photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
@@ -546,7 +520,7 @@ fun AddSheet(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Tile(Icons.Outlined.AutoAwesome, c.ramp[3], stringResource(R.string.tool_artifacts), Modifier.weight(1f)) { openAfterHide("artifacts") }
                             Tile(Icons.Outlined.Folder, c.primary, stringResource(R.string.tool_workspaces), Modifier.weight(1f)) { openAfterHide("workspaces") }
-                            Tile(Icons.Outlined.Hub, Color(0xFF38A8FA), stringResource(R.string.tool_swarm), Modifier.weight(1f)) { openAfterHide("swarm") }
+                            Tile(Icons.Outlined.Hub, c.primary, stringResource(R.string.tool_swarm), Modifier.weight(1f)) { openAfterHide("swarm") }
                             Tile(Icons.Outlined.BugReport, c.onSurfaceVariant, stringResource(R.string.tool_logs), Modifier.weight(1f)) { openAfterHide("logs") }
                         }
                     }

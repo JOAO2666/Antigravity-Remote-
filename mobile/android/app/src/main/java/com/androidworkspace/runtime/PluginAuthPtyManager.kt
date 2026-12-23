@@ -96,6 +96,7 @@ class PluginAuthPtyManager(context: Context) {
     private var watcherJob: Job? = null
     private var submitJob: Job? = null
     private var automationJob: Job? = null
+    private var preparingWatchdogJob: Job? = null
 
     private val _phase = MutableStateFlow<PluginAuthPhase>(PluginAuthPhase.Idle)
     val phase: StateFlow<PluginAuthPhase> = _phase.asStateFlow()
@@ -223,7 +224,11 @@ class PluginAuthPtyManager(context: Context) {
                     PluginAuthMode.GITHUB_DEVICE_FLOW ->
                         runGithubDeviceAuth(scope, generation, entry, onRefreshNeeded)
                     PluginAuthMode.AGY_PLUGIN_OAUTH ->
-                        runAgyPluginOAuth(scope, generation, entry, onRefreshNeeded)
+                        if (isWorkspaceCliPlugin(entry.id)) {
+                            runWorkspaceCliAuth(scope, generation, entry, onRefreshNeeded)
+                        } else {
+                            runAgyPluginOAuth(scope, generation, entry, onRefreshNeeded)
+                        }
                     PluginAuthMode.AGY_MCP_OAUTH -> {
                         val targets = listOfNotNull(
                             entry.mcpServerKey,
@@ -421,6 +426,8 @@ class PluginAuthPtyManager(context: Context) {
         submitJob = null
         automationJob?.cancel()
         automationJob = null
+        preparingWatchdogJob?.cancel()
+        preparingWatchdogJob = null
         val sess = activeSession
         activeSession = null
         activeWatchCheck = null
@@ -587,6 +594,200 @@ class PluginAuthPtyManager(context: Context) {
         }
     }
 
+    private fun launchPreparingWatchdog(
+        scope: CoroutineScope,
+        generation: Long,
+        pluginId: String,
+        displayName: String,
+        timeoutMs: Long = PREPARING_TIMEOUT_MS
+    ) {
+        preparingWatchdogJob?.cancel()
+        preparingWatchdogJob = scope.launch(Dispatchers.IO) {
+            delay(timeoutMs)
+            if (isActive && generationCounter.get() == generation && _phase.value is PluginAuthPhase.Preparing) {
+                val tail = extractLastMeaningfulLine()
+                val sess = activeSession
+                activeSession = null
+                runCatching { sess?.terminate(gracePeriodMs = 400L) }
+                emitError(
+                    generation,
+                    pluginId,
+                    displayName,
+                    tail ?: tr(
+                        "Timed out while starting $displayName sign-in. Try again or use Open in Terminal.",
+                        "Tempo esgotado ao abrir o login de $displayName. Tente novamente ou use Abrir no Terminal."
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun runWorkspaceCliAuth(
+        scope: CoroutineScope,
+        generation: Long,
+        entry: MarketplacePluginEntry,
+        onRefreshNeeded: () -> Unit
+    ) {
+        val tool = entry.id.trim().lowercase(Locale.ROOT)
+        updatePreparing(
+            generation,
+            entry.id,
+            entry.displayName,
+            tr(
+                "Preparing ${entry.displayName} CLI...",
+                "Preparando CLI de ${entry.displayName}..."
+            )
+        )
+        val binary = ensureWorkspaceCliBinary(tool).getOrElse { err ->
+            emitError(
+                generation,
+                entry.id,
+                entry.displayName,
+                tr(
+                    "Could not prepare ${entry.displayName} CLI: ${sanitizeForDisplay(err.message.orEmpty())}",
+                    "Não foi possível preparar a CLI de ${entry.displayName}: ${sanitizeForDisplay(err.message.orEmpty())}"
+                )
+            )
+            return
+        }
+        if (!scope.isActive || generationCounter.get() != generation) return
+
+        val appDataDir = File(homeDir, ".gemini/antigravity")
+        val tokenFile = File(appDataDir, "plugin_data/$tool/token.json")
+        val baselineMtime = if (tokenFile.exists()) tokenFile.lastModified() else 0L
+        val baselineLen = if (tokenFile.exists()) tokenFile.length() else 0L
+        val baseline = snapshotAuthFiles(homeDir)
+
+        updatePreparing(
+            generation,
+            entry.id,
+            entry.displayName,
+            tr(
+                "Starting ${entry.displayName} OAuth sign-in...",
+                "Iniciando login OAuth de ${entry.displayName}..."
+            )
+        )
+
+        val command = ProotRunner.buildProotEngineCommand(
+            context = appContext,
+            loaderPath = "",
+            libraryPath = "",
+            enginePath = binary.absolutePath,
+            engineArgs = listOf("auth", "login"),
+            workingDir = homeDir.absolutePath
+        )
+
+        val envMap = ProotRunner.getProotEngineEnvironment(appContext).toMutableMap()
+        envMap["HOME"] = homeDir.absolutePath
+        envMap["ANTIGRAVITY_APP_DATA_DIR"] = appDataDir.absolutePath
+        envMap["NO_BROWSER"] = "1"
+        envMap["BROWSER"] = "echo"
+        envMap["GODEBUG"] = "netdns=go"
+
+        spawnPtySession(
+            scope = scope,
+            generation = generation,
+            command = command,
+            envMap = envMap,
+            onChunk = { raw, cleaned ->
+                handleWorkspaceCliOutput(raw, cleaned, generation, entry, onRefreshNeeded)
+            },
+            onExit = { code ->
+                if (generationCounter.get() != generation) return@spawnPtySession
+                val updated = (isFileUpdated(tokenFile, baselineMtime, baselineLen) && tokenFile.length() > 20L) ||
+                    hasAuthFilesChanged(homeDir, baseline)
+                val raw = synchronized(bufferLock) { outputBuffer.toString() }
+                if (updated || (code == 0 && isAuthSuccessOutput(cleanAnsi(raw)))) {
+                    emitCompleted(
+                        generation,
+                        entry.id,
+                        entry.displayName,
+                        tr(
+                            "${entry.displayName} connected successfully!",
+                            "${entry.displayName} conectado com sucesso!"
+                        )
+                    )
+                    onRefreshNeeded()
+                } else if (_phase.value !is PluginAuthPhase.Completed) {
+                    val tail = extractLastMeaningfulLine()
+                    emitError(
+                        generation,
+                        entry.id,
+                        entry.displayName,
+                        tail ?: tr(
+                            "${entry.displayName} sign-in exited (code $code) before credentials were saved.",
+                            "O login de ${entry.displayName} encerrou (código $code) antes de salvar as credenciais."
+                        )
+                    )
+                }
+            },
+            onWatchTick = {
+                val raw = synchronized(bufferLock) { outputBuffer.toString() }
+                val updated = (isFileUpdated(tokenFile, baselineMtime, baselineLen) && tokenFile.length() > 20L) ||
+                    hasAuthFilesChanged(homeDir, baseline)
+                if (updated || isAuthSuccessOutput(cleanAnsi(raw))) {
+                    emitCompleted(
+                        generation,
+                        entry.id,
+                        entry.displayName,
+                        tr(
+                            "${entry.displayName} connected successfully!",
+                            "${entry.displayName} conectado com sucesso!"
+                        )
+                    )
+                    onRefreshNeeded()
+                    activeSession?.terminate(gracePeriodMs = 400L)
+                    true
+                } else {
+                    false
+                }
+            }
+        )
+
+        launchPreparingWatchdog(scope, generation, entry.id, entry.displayName)
+    }
+
+    private fun handleWorkspaceCliOutput(
+        raw: String,
+        cleaned: String,
+        generation: Long,
+        entry: MarketplacePluginEntry,
+        onRefreshNeeded: () -> Unit
+    ) {
+        if (generationCounter.get() != generation) return
+
+        if (isAuthSuccessOutput(cleaned)) {
+            emitCompleted(
+                generation,
+                entry.id,
+                entry.displayName,
+                tr("${entry.displayName} connected!", "${entry.displayName} conectado!")
+            )
+            onRefreshNeeded()
+            activeSession?.terminate(gracePeriodMs = 400L)
+            return
+        }
+
+        val url = extractOAuthUrl(raw, cleaned)
+        if (!url.isNullOrBlank() && url != lastSubmittedUrl) {
+            preparingWatchdogJob?.cancel()
+            lastSubmittedUrl = url
+            submitJob?.cancel()
+            _phase.value = PluginAuthPhase.AwaitingBrowser(
+                pluginId = entry.id,
+                pluginName = entry.displayName,
+                url = url,
+                deviceCode = null,
+                statusLabel = tr(
+                    "Finish signing in to ${entry.authProviderLabelEn.ifBlank { entry.displayName }} in the browser. If it doesn't return automatically, paste the redirect URL or code below.",
+                    "Conclua o login de ${entry.authProviderLabelPt.ifBlank { entry.displayName }} no navegador. Se não voltar automaticamente, cole a URL de retorno ou o código abaixo."
+                ),
+                allowsCodePaste = true,
+                lastCliLine = extractLastMeaningfulLine()
+            )
+        }
+    }
+
     private suspend fun runAgyPluginOAuth(
         scope: CoroutineScope,
         generation: Long,
@@ -674,6 +875,8 @@ class PluginAuthPtyManager(context: Context) {
             }
         )
 
+        launchPreparingWatchdog(scope, generation, entry.id, entry.displayName)
+
         // Fallback timer if CLI prompt string wasn't matched automatically
         automationJob = scope.launch(Dispatchers.IO) {
             delay(3200L)
@@ -719,6 +922,7 @@ class PluginAuthPtyManager(context: Context) {
         val url = extractOAuthUrl(raw, cleaned)
         if (!url.isNullOrBlank()) {
             if (url != lastSubmittedUrl) {
+                preparingWatchdogJob?.cancel()
                 lastSubmittedUrl = url
                 submitJob?.cancel()
                 _phase.value = PluginAuthPhase.AwaitingBrowser(
@@ -874,6 +1078,8 @@ class PluginAuthPtyManager(context: Context) {
             }
         )
 
+        launchPreparingWatchdog(scope, generation, pluginId, displayName)
+
         automationJob = scope.launch(Dispatchers.IO) {
             delay(3200L)
             if (isActive && generationCounter.get() == generation && !slashCommandSent && activeSession?.isAlive == true) {
@@ -910,6 +1116,7 @@ class PluginAuthPtyManager(context: Context) {
         val url = extractOAuthUrl(raw, cleaned)
         if (!url.isNullOrBlank()) {
             if (url != lastSubmittedUrl) {
+                preparingWatchdogJob?.cancel()
                 lastSubmittedUrl = url
                 submitJob?.cancel()
                 _phase.value = PluginAuthPhase.AwaitingBrowser(
@@ -1219,16 +1426,125 @@ class PluginAuthPtyManager(context: Context) {
         return true
     }
 
+    private fun resolveInstalledLauncherScript(tool: String): File? {
+        val pluginsRoot = File(homeDir, ".gemini/antigravity/plugins")
+        if (!pluginsRoot.exists() || !pluginsRoot.isDirectory) return null
+        val suffix = "skills/$tool/scripts/$tool"
+        return pluginsRoot.walkTopDown().maxDepth(6).firstOrNull { f ->
+            f.isFile && f.invariantSeparatorsPath.endsWith(suffix)
+        }
+    }
+
+    private fun ensureWorkspaceCliBinary(tool: String): Result<File> = runCatching {
+        val normalized = tool.trim().lowercase(Locale.ROOT)
+        val launcherScript = resolveInstalledLauncherScript(normalized)
+        val spec = launcherScript
+            ?.let { runCatching { parseWorkspaceLauncherScript(normalized, it.readText(Charsets.UTF_8)) }.getOrNull() }
+            ?: defaultWorkspaceCliSpec(normalized)
+            ?: error("Unsupported Google Workspace plugin CLI: $normalized")
+
+        val binDir = File(homeDir, ".gemini/antigravity/plugin_data/$normalized/bin")
+        val target = File(binDir, "$normalized-${spec.version}")
+        if (target.exists() && target.isFile && target.length() > 1_000_000L && target.canExecute()) {
+            ensureWorkspaceCliSymlinks(normalized, target, launcherScript)
+            return@runCatching target
+        }
+
+        binDir.mkdirs()
+        val tmpBinary = File(binDir, ".$normalized.tmp.${System.currentTimeMillis()}")
+        val downloadUrl = "${spec.baseUrl}/linux_arm64/$normalized"
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 90_000
+                instanceFollowRedirects = true
+            }
+            if (conn.responseCode !in 200..299) {
+                error("HTTP ${conn.responseCode} downloading $normalized CLI")
+            }
+            var totalBytes = 0L
+            val magic = ByteArray(4)
+            var magicRead = 0
+            conn.inputStream.use { input ->
+                FileOutputStream(tmpBinary).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        if (magicRead < 4) {
+                            val toCopy = minOf(4 - magicRead, n)
+                            System.arraycopy(buf, 0, magic, magicRead, toCopy)
+                            magicRead += toCopy
+                        }
+                        out.write(buf, 0, n)
+                        totalBytes += n
+                    }
+                }
+            }
+            val isElf = magicRead == 4 &&
+                magic[0] == 0x7F.toByte() &&
+                magic[1] == 'E'.code.toByte() &&
+                magic[2] == 'L'.code.toByte() &&
+                magic[3] == 'F'.code.toByte()
+            require(isElf && totalBytes > 1_000_000L) {
+                "Downloaded $normalized CLI binary is invalid (${totalBytes} bytes)"
+            }
+            tmpBinary.setReadable(true, true)
+            tmpBinary.setWritable(true, true)
+            tmpBinary.setExecutable(true, true)
+            binDir.listFiles()?.forEach { old ->
+                if (old.isFile && old.name.startsWith("$normalized-") && old.name != target.name) {
+                    runCatching { old.delete() }
+                }
+            }
+            if (target.exists()) target.delete()
+            check(tmpBinary.renameTo(target)) { "Failed moving $normalized CLI binary into place" }
+            ensureWorkspaceCliSymlinks(normalized, target, launcherScript)
+            target
+        } finally {
+            runCatching { conn?.disconnect() }
+            if (tmpBinary.exists()) runCatching { tmpBinary.delete() }
+        }
+    }
+
+    private fun ensureWorkspaceCliSymlinks(tool: String, target: File, launcherScript: File?) {
+        val agyShim = File(homeDir, ".gemini/antigravity/bin/$tool")
+        val agyTarget = launcherScript?.takeIf { it.exists() && it.canExecute() } ?: target
+        runCatching {
+            agyShim.parentFile?.mkdirs()
+            if (Files.isSymbolicLink(agyShim.toPath()) || agyShim.exists()) {
+                Files.deleteIfExists(agyShim.toPath())
+            }
+            Os.symlink(agyTarget.absolutePath, agyShim.absolutePath)
+        }
+        val binShim = File(bootstrapper.binDir, tool)
+        runCatching {
+            binShim.parentFile?.mkdirs()
+            if (Files.isSymbolicLink(binShim.toPath()) || binShim.exists()) {
+                Files.deleteIfExists(binShim.toPath())
+            }
+            Os.symlink(target.absolutePath, binShim.absolutePath)
+        }
+    }
+
     private fun emitCompleted(generation: Long, pluginId: String, pluginName: String, message: String) {
         submitJob?.cancel()
+        preparingWatchdogJob?.cancel()
+        preparingWatchdogJob = null
         runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
         if (generationCounter.get() == generation) {
             _phase.value = PluginAuthPhase.Completed(pluginId, pluginName, message)
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { AccountProfileResolver.resolve(appContext, allowNetwork = true) }
         }
     }
 
     private fun emitError(generation: Long, pluginId: String, pluginName: String, message: String) {
         submitJob?.cancel()
+        preparingWatchdogJob?.cancel()
+        preparingWatchdogJob = null
         runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
         if (generationCounter.get() == generation) {
             _phase.value = PluginAuthPhase.Error(pluginId, pluginName, message)
@@ -1250,7 +1566,7 @@ class PluginAuthPtyManager(context: Context) {
         )
         for (root in roots) {
             if (!root.exists()) continue
-            root.walkTopDown().maxDepth(3).forEach { f ->
+            root.walkTopDown().maxDepth(4).forEach { f ->
                 if (!f.isFile) return@forEach
                 val lower = f.name.lowercase(Locale.ROOT)
                 if (lower.contains("token") || lower.contains("oauth") || lower.contains("cred") || lower == "hosts.yml") {
@@ -1282,6 +1598,58 @@ class PluginAuthPtyManager(context: Context) {
 
     companion object {
         private const val PLUGIN_AUTH_SESSION_ID = "plugin_auth_session"
+        private const val PREPARING_TIMEOUT_MS = 25_000L
+
+        internal data class WorkspaceCliSpec(
+            val tool: String,
+            val version: String,
+            val baseUrl: String
+        )
+
+        private const val WORKSPACE_CLI_BASE_PREFIX =
+            "https://storage.googleapis.com/antigravity-public/plugin/cli/"
+
+        internal val WORKSPACE_CLI_DEFAULTS: Map<String, String> = mapOf(
+            "gdrive" to "1015343799",
+            "gdocs" to "986250228",
+            "gsheets" to "986250228",
+            "gslides" to "986250228",
+            "gcalendar" to "986250228",
+            "gmail" to "1013145354"
+        )
+
+        internal fun isWorkspaceCliPlugin(pluginId: String): Boolean =
+            pluginId.trim().lowercase(Locale.ROOT) in WORKSPACE_CLI_DEFAULTS
+
+        internal fun defaultWorkspaceCliSpec(tool: String): WorkspaceCliSpec? {
+            val normalized = tool.trim().lowercase(Locale.ROOT)
+            val version = WORKSPACE_CLI_DEFAULTS[normalized] ?: return null
+            return WorkspaceCliSpec(
+                tool = normalized,
+                version = version,
+                baseUrl = "$WORKSPACE_CLI_BASE_PREFIX$version"
+            )
+        }
+
+        internal fun parseWorkspaceLauncherScript(tool: String, scriptText: String): WorkspaceCliSpec? {
+            val normalized = tool.trim().lowercase(Locale.ROOT)
+            val versionMatch = Regex("""(?m)^CLI_VERSION=([A-Za-z0-9._-]+)\s*$""").find(scriptText)
+            val version = versionMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (version.isEmpty()) return null
+            val baseMatch = Regex("""(?m)^BASE_URL=(\S+)\s*$""").find(scriptText)
+            val rawBase = baseMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (rawBase.isEmpty()) return null
+            val resolvedBase = rawBase
+                .replace("\${CLI_VERSION}", version)
+                .replace("\$CLI_VERSION", version)
+                .trimEnd('/')
+            if (!resolvedBase.startsWith("https://storage.googleapis.com/")) return null
+            return WorkspaceCliSpec(
+                tool = normalized,
+                version = version,
+                baseUrl = resolvedBase
+            )
+        }
 
         internal fun needsStartupPromptConfirm(cleaned: String): Boolean {
             val lower = cleaned.lowercase(Locale.ROOT)
@@ -1486,6 +1854,8 @@ class PluginAuthPtyManager(context: Context) {
             val lower = cleaned.lowercase(Locale.ROOT)
             return lower.contains("oauth: authenticated successfully") ||
                 lower.contains("logged in to github.com") ||
+                lower.contains("logged in as:") ||
+                lower.contains("authentication status: logged in") ||
                 lower.contains("authentication complete") ||
                 lower.contains("successfully authenticated") ||
                 lower.contains("authenticated as ")

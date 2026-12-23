@@ -285,13 +285,13 @@ fun LiveVoiceOverlay(
                             modifier = Modifier
                                 .clip(chipShape)
                                 .background(
-                                    if (canDrawOverlays) moe.n4tsu.agyremote.ui.theme.Brand.sky.copy(alpha = if (c.isDark) 0.22f else 0.18f)
+                                    if (canDrawOverlays) c.connectedGreen.copy(alpha = if (c.isDark) 0.22f else 0.18f)
                                     else c.onSurface.copy(alpha = if (c.isDark) 0.10f else 0.06f),
                                     chipShape
                                 )
                                 .border(
                                     0.75.dp,
-                                    if (canDrawOverlays) moe.n4tsu.agyremote.ui.theme.Brand.sky.copy(alpha = 0.55f)
+                                    if (canDrawOverlays) c.connectedGreen.copy(alpha = 0.55f)
                                     else moe.n4tsu.agyremote.ui.components.glassBorderColor(),
                                     chipShape
                                 )
@@ -306,7 +306,7 @@ fun LiveVoiceOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.PictureInPictureAlt,
                                 contentDescription = null,
-                                tint = if (canDrawOverlays) moe.n4tsu.agyremote.ui.theme.Brand.sky else c.onSurfaceVariant,
+                                tint = if (canDrawOverlays) c.connectedGreen else c.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
@@ -390,7 +390,7 @@ fun LiveVoiceOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
-                                tint = moe.n4tsu.agyremote.ui.theme.Brand.sky,
+                                tint = c.connectedGreen,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -714,7 +714,7 @@ private fun LiveVoiceOrb(
     val haloColor by animateColorAsState(
         targetValue = when (state.state) {
             LiveVoiceState.LISTENING -> moe.n4tsu.agyremote.ui.theme.Brand.mint
-            LiveVoiceState.SPEAKING -> moe.n4tsu.agyremote.ui.theme.Brand.sky
+            LiveVoiceState.SPEAKING -> c.connectedGreen
             LiveVoiceState.THINKING,
             LiveVoiceState.INTERRUPTING -> moe.n4tsu.agyremote.ui.theme.Brand.violet
             LiveVoiceState.MUTED -> c.onSurfaceMuted

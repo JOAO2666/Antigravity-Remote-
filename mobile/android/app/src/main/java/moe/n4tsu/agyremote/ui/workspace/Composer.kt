@@ -216,7 +216,6 @@ fun Composer(
     val margin by animateDpAsState(
         (if (state.focused || canSubmit) Metrics.COMPOSER_MARGIN_FOCUSED else Metrics.COMPOSER_MARGIN_IDLE).dp, Motion.inputMorph(), label = "margin",
     )
-    val quota = vm.quotaNoticeLimit
     val dictation = remember { Dictation() }
 
     // Typing by hand, a turn starting or another chat ends dictation.
@@ -246,11 +245,6 @@ fun Composer(
         val livePlan = vm.messages.lastOrNull()?.takeIf { it.live }?.plan.orEmpty()
         Melt(livePlan.isNotEmpty()) { PlanNotice(livePlan) }
         Melt(readOnly) { OpenInCliNotice(vm.selectedDevice?.name.orEmpty()) }
-        Melt(quota != null) {
-            SwipeToDismiss(onDismiss = { quota?.let { vm.dismissQuotaNotice(it) } }) {
-                VersionNotice(Icons.Outlined.Speed, stringResource(R.string.low_limit_x, quota?.remaining?.toInt() ?: 0))
-            }
-        }
         Melt(query != null && files.isNotEmpty()) {
             FileSuggestions(files, Modifier.padding(horizontal = margin)) { f ->
                 val draft = text.dropLastWhile { !it.isWhitespace() } + "@" + f.path + " "

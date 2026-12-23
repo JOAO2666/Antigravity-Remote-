@@ -1,0 +1,58 @@
+package moe.n4tsu.agyremote.ui.chat
+
+/** Localized Gemini-style home greeting and headline pair. */
+data class HomePrompt(
+    val greeting: String,
+    val headline: String,
+)
+
+/** Curated rotating home-screen prompts displayed on cold starts and new chats. */
+object HomePrompts {
+    const val COUNT = 6
+
+    fun resolve(index: Int, displayName: String?, isPortuguese: Boolean): HomePrompt {
+        val slot = ((index % COUNT) + COUNT) % COUNT
+        val name = displayName?.trim()?.ifBlank { null }
+        return if (isPortuguese) {
+            if (name != null) {
+                when (slot) {
+                    0 -> HomePrompt("Olá, $name", "Alguma sugestão fora da caixa?")
+                    1 -> HomePrompt("Olá", "Como posso ajudar, $name?")
+                    2 -> HomePrompt("Olá, $name", "O que vamos criar hoje?")
+                    3 -> HomePrompt("Olá, $name", "Por onde começamos?")
+                    4 -> HomePrompt("Olá", "Qual ideia vamos tirar do papel, $name?")
+                    else -> HomePrompt("Olá, $name", "No que posso ajudar agora?")
+                }
+            } else {
+                when (slot) {
+                    0 -> HomePrompt("Olá", "Alguma sugestão fora da caixa?")
+                    1 -> HomePrompt("Olá", "Como posso ajudar hoje?")
+                    2 -> HomePrompt("Olá", "O que vamos criar hoje?")
+                    3 -> HomePrompt("Olá", "Por onde começamos?")
+                    4 -> HomePrompt("Olá", "Qual ideia vamos tirar do papel?")
+                    else -> HomePrompt("Olá", "No que posso ajudar agora?")
+                }
+            }
+        } else {
+            if (name != null) {
+                when (slot) {
+                    0 -> HomePrompt("Hello, $name", "Any out-of-the-box ideas?")
+                    1 -> HomePrompt("Hello", "How can I help, $name?")
+                    2 -> HomePrompt("Hello, $name", "What shall we build today?")
+                    3 -> HomePrompt("Hello, $name", "Where should we start?")
+                    4 -> HomePrompt("Hello", "What idea shall we bring to life, $name?")
+                    else -> HomePrompt("Hello, $name", "What can I help with right now?")
+                }
+            } else {
+                when (slot) {
+                    0 -> HomePrompt("Hello", "Any out-of-the-box ideas?")
+                    1 -> HomePrompt("Hello", "How can I help today?")
+                    2 -> HomePrompt("Hello", "What shall we build today?")
+                    3 -> HomePrompt("Hello", "Where should we start?")
+                    4 -> HomePrompt("Hello", "What idea shall we bring to life?")
+                    else -> HomePrompt("Hello", "What can I help with right now?")
+                }
+            }
+        }
+    }
+}

@@ -107,6 +107,49 @@ class PluginAuthPtyManagerTest {
     fun testIsAuthSuccessOutput() {
         assertTrue(PluginAuthPtyManager.isAuthSuccessOutput("OAuth: authenticated successfully as user@gmail.com"))
         assertTrue(PluginAuthPtyManager.isAuthSuccessOutput("✓ Logged in to github.com account JOAO2666"))
+        assertTrue(PluginAuthPtyManager.isAuthSuccessOutput("Logged in as: joao.emanuel@gmail.com"))
+        assertTrue(PluginAuthPtyManager.isAuthSuccessOutput("Authentication Status: Logged in"))
         assertFalse(PluginAuthPtyManager.isAuthSuccessOutput("Waiting for browser authorization..."))
+    }
+
+    @Test
+    fun testWorkspaceCliPluginSpecsAndLauncherParser() {
+        assertTrue(PluginAuthPtyManager.isWorkspaceCliPlugin("gdrive"))
+        assertTrue(PluginAuthPtyManager.isWorkspaceCliPlugin("GDOCS"))
+        assertTrue(PluginAuthPtyManager.isWorkspaceCliPlugin("gsheets"))
+        assertTrue(PluginAuthPtyManager.isWorkspaceCliPlugin("gslides"))
+        assertTrue(PluginAuthPtyManager.isWorkspaceCliPlugin("gcalendar"))
+        assertTrue(PluginAuthPtyManager.isWorkspaceCliPlugin("gmail"))
+        assertFalse(PluginAuthPtyManager.isWorkspaceCliPlugin("github"))
+        assertFalse(PluginAuthPtyManager.isWorkspaceCliPlugin("canva"))
+
+        val defaultDrive = PluginAuthPtyManager.defaultWorkspaceCliSpec("gdrive")
+        assertNotNull(defaultDrive)
+        assertEquals("1015343799", defaultDrive!!.version)
+        assertEquals(
+            "https://storage.googleapis.com/antigravity-public/plugin/cli/1015343799",
+            defaultDrive.baseUrl
+        )
+
+        val script = """
+            #!/bin/sh
+            TOOL=gdrive
+            CLI_VERSION=123456789
+            BASE_URL=https://storage.googleapis.com/antigravity-public/plugin/cli/${'$'}CLI_VERSION
+        """.trimIndent()
+        val parsed = PluginAuthPtyManager.parseWorkspaceLauncherScript("gdrive", script)
+        assertNotNull(parsed)
+        assertEquals("gdrive", parsed!!.tool)
+        assertEquals("123456789", parsed.version)
+        assertEquals(
+            "https://storage.googleapis.com/antigravity-public/plugin/cli/123456789",
+            parsed.baseUrl
+        )
+
+        val untrusted = """
+            CLI_VERSION=123456789
+            BASE_URL=https://evil.example.com/plugin/cli/${'$'}CLI_VERSION
+        """.trimIndent()
+        assertNull(PluginAuthPtyManager.parseWorkspaceLauncherScript("gdrive", untrusted))
     }
 }

@@ -1301,7 +1301,7 @@ private fun MarketplacePluginCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EcosystemConfigSheet(
     settingsViewModel: SettingsViewModel,
@@ -1508,10 +1508,10 @@ fun EcosystemConfigSheet(
                     )
                 }
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = { settingsViewModel.restoreDefaultWebSkills() },
@@ -1520,7 +1520,12 @@ fun EcosystemConfigSheet(
                     ) {
                         Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(t("Restore Web Skills", "Restaurar Skills Web"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            t("Restore Web Skills", "Restaurar Skills Web"),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     FilledTonalButton(
                         onClick = {
@@ -1531,7 +1536,12 @@ fun EcosystemConfigSheet(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(t("New File", "Novo arquivo"))
+                        Text(
+                            t("New File", "Novo arquivo"),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
