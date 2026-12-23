@@ -172,7 +172,8 @@ fun RawTerminalScreen(
     modifier: Modifier = Modifier,
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
-    onSaveErrorToTodo: ((title: String, notes: String) -> Unit)? = null
+    onSaveErrorToTodo: ((title: String, notes: String) -> Unit)? = null,
+    embeddedInGlassShell: Boolean = false
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -363,212 +364,262 @@ fun RawTerminalScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (embeddedInGlassShell) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                windowInsets = TopAppBarDefaults.windowInsets.union(
-                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                ),
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = t("Back", "Voltar"),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+            val pulseAlpha = if (isCurrentSessionRunning && !reducedMotion) {
+                val inf = rememberInfiniteTransition(label = "term_status_pulse")
+                inf.animateFloat(
+                    initialValue = 0.45f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(900),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "term_dot_alpha"
+                ).value
+            } else {
+                1f
+            }
+            val isDarkTheme = com.androidworkspace.ui.theme.LocalIsDarkTheme.current
+            val statusColor = if (isCurrentSessionRunning) {
+                com.androidworkspace.ui.theme.semanticSuccessColor(isDarkTheme)
+            } else {
+                MaterialTheme.colorScheme.error
+            }
+            val statusSuffix = if (isCurrentSessionRunning) t("Running", "Ativo") else t("Stopped", "Parado")
+            val subtitleText = if (isAlpine) {
+                "Alpine Shell • $statusSuffix"
+            } else {
+                "${selectedEngine.displayName} • $statusSuffix"
+            }
+            val optionsMenuContent: @Composable () -> Unit = {
+                DropdownMenu(
+                    expanded = showOptionsMenu,
+                    onDismissRequest = { showOptionsMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (showCommandBar) t("Hide Easy Command Bar", "Ocultar barra de comandos") else t("Show Easy Command Bar", "Mostrar barra de comandos")) },
+                        leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showOptionsMenu = false
+                            showCommandBar = !showCommandBar
                         }
-                    } else if (onOpenDrawer != null) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = t("Open navigation menu", "Abrir menu"),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
+                    )
+                    DropdownMenuItem(
+                        text = { Text(t("Copy Full Log", "Copiar log completo")) },
+                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showOptionsMenu = false
+                            copyTerminalLog()
                         }
-                    }
-                },
-                title = {
-                    val pulseAlpha = if (isCurrentSessionRunning && !reducedMotion) {
-                        val inf = rememberInfiniteTransition(label = "term_status_pulse")
-                        inf.animateFloat(
-                            initialValue = 0.45f,
-                            targetValue = 1f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(900),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "term_dot_alpha"
-                        ).value
-                    } else {
-                        1f
-                    }
-                    val isDarkTheme = com.androidworkspace.ui.theme.LocalIsDarkTheme.current
-                    val statusColor = if (isCurrentSessionRunning) {
-                        com.androidworkspace.ui.theme.semanticSuccessColor(isDarkTheme)
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    }
-                    val statusSuffix = if (isCurrentSessionRunning) "Running" else "Stopped"
-                    Column {
-                        Text(
-                            text = t("Terminal", "Terminal"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .graphicsLayer { alpha = pulseAlpha }
-                                    .clip(CircleShape)
-                                    .background(statusColor)
-                            )
-                            Text(
-                                text = if (isAlpine) {
-                                    "Alpine Shell • $statusSuffix"
+                    )
+                    if (onSaveErrorToTodo != null) {
+                        DropdownMenuItem(
+                            text = { Text(t("Save Error to To-Do", "Salvar erro nas Tarefas")) },
+                            leadingIcon = { Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showOptionsMenu = false
+                                val transcript = try {
+                                    session?.emulator?.screen?.transcriptText ?: ""
+                                } catch (_: Exception) {
+                                    ""
+                                }
+                                val snippet = TerminalErrorExtractor.extract(transcript)
+                                if (snippet == null) {
+                                    viewModel.emitFeedback(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "No terminal output to save", "Nenhuma saída para salvar"))
                                 } else {
-                                    "Current Engine (${selectedEngine.displayName}) • $statusSuffix"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    onSaveErrorToTodo(snippet.title, snippet.notes)
+                                    viewModel.emitFeedback(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Saved error to To-Do list", "Erro salvo nas Tarefas"))
+                                }
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (fontSizeSp < 28) t("Larger Text (${fontSizeSp + 1}sp)", "Aumentar texto (${fontSizeSp + 1}sp)")
+                                else t("Larger Text (${fontSizeSp}sp Max)", "Texto máximo (${fontSizeSp}sp)")
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.TextIncrease, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        enabled = fontSizeSp < 28,
+                        onClick = { viewModel.increaseFontSize() }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (fontSizeSp > 8) t("Smaller Text (${fontSizeSp - 1}sp)", "Diminuir texto (${fontSizeSp - 1}sp)")
+                                else t("Smaller Text (${fontSizeSp}sp Min)", "Texto mínimo (${fontSizeSp}sp)")
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.TextDecrease, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        enabled = fontSizeSp > 8,
+                        onClick = { viewModel.decreaseFontSize() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(t("Restart Session", "Reiniciar sessão")) },
+                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showOptionsMenu = false
+                            viewModel.restartSession()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(t("Quick Tips", "Dicas rápidas")) },
+                        leadingIcon = { Icon(Icons.Default.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            showOptionsMenu = false
+                            showTipsDialog = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(t("Stop Process", "Encerrar processo"), color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) },
+                        enabled = isCurrentSessionRunning,
+                        onClick = {
+                            showOptionsMenu = false
+                            showKillConfirmDialog = true
+                        }
+                    )
+                }
+            }
+            if (embeddedInGlassShell) {
+                moe.n4tsu.agyremote.ui.components.GlassTopBar(
+                    title = t("Terminal", "Terminal"),
+                    onBack = onBack ?: onOpenDrawer,
+                    titleContent = {
+                        Column {
+                            Text(
+                                text = t("Terminal", "Terminal"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.headerBrand.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current.onSurface
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .graphicsLayer { alpha = pulseAlpha }
+                                        .clip(CircleShape)
+                                        .background(statusColor)
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    style = moe.n4tsu.agyremote.ui.theme.AppType.smallLabel.copy(
+                                        color = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current.onSurfaceVariant
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                            icon = Icons.Default.Code,
+                            contentDescription = t("Command guide & snippets", "Guia de comandos"),
+                            onClick = { showCommandsSheet = true }
+                        )
+                        Box {
+                            moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = t("More terminal actions", "Mais ações do terminal"),
+                                onClick = { showOptionsMenu = true }
+                            )
+                            optionsMenuContent()
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                actions = {
-                    IconButton(onClick = { showCommandsSheet = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Code,
-                            contentDescription = t("Command guide & snippets", "Guia de comandos"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Box {
-                        IconButton(onClick = { showOptionsMenu = true }) {
+                )
+            } else {
+                TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    ),
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = t("Back", "Voltar"),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        } else if (onOpenDrawer != null) {
+                            IconButton(onClick = onOpenDrawer) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = t("Open navigation menu", "Abrir menu"),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = t("Terminal", "Terminal"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .graphicsLayer { alpha = pulseAlpha }
+                                        .clip(CircleShape)
+                                        .background(statusColor)
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    actions = {
+                        IconButton(onClick = { showCommandsSheet = true }) {
                             Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = t("More terminal actions", "Mais ações do terminal"),
+                                imageVector = Icons.Default.Code,
+                                contentDescription = t("Command guide & snippets", "Guia de comandos"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-
-                        DropdownMenu(
-                            expanded = showOptionsMenu,
-                            onDismissRequest = { showOptionsMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (showCommandBar) "Hide Easy Command Bar" else "Show Easy Command Bar") },
-                                leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showCommandBar = !showCommandBar
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Copy Full Log") },
-                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    copyTerminalLog()
-                                }
-                            )
-
-                            if (onSaveErrorToTodo != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Save Error to To-Do") },
-                                    leadingIcon = { Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        val transcript = try {
-                                            session?.emulator?.screen?.transcriptText ?: ""
-                                        } catch (_: Exception) {
-                                            ""
-                                        }
-                                        val snippet = TerminalErrorExtractor.extract(transcript)
-                                        if (snippet == null) {
-                                            viewModel.emitFeedback("No terminal output to save")
-                                        } else {
-                                            onSaveErrorToTodo(snippet.title, snippet.notes)
-                                            viewModel.emitFeedback("Saved error to To-Do list")
-                                        }
-                                    }
+                        Box {
+                            IconButton(onClick = { showOptionsMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = t("More terminal actions", "Mais ações do terminal"),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (fontSizeSp < 28) "Larger Text (${fontSizeSp + 1}sp)"
-                                        else "Larger Text (${fontSizeSp}sp Max)"
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Default.TextIncrease, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                enabled = fontSizeSp < 28,
-                                onClick = { viewModel.increaseFontSize() }
-                            )
-
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (fontSizeSp > 8) "Smaller Text (${fontSizeSp - 1}sp)"
-                                        else "Smaller Text (${fontSizeSp}sp Min)"
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Default.TextDecrease, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                enabled = fontSizeSp > 8,
-                                onClick = { viewModel.decreaseFontSize() }
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Restart Session") },
-                                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    viewModel.restartSession()
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Quick Tips") },
-                                leadingIcon = { Icon(Icons.Default.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showTipsDialog = true
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Stop Process", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) },
-                                enabled = isCurrentSessionRunning,
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showKillConfirmDialog = true
-                                }
-                            )
+                            optionsMenuContent()
                         }
                     }
-                }
-            )
+                )
+            }
         },
         bottomBar = {
             Column(
@@ -812,7 +863,12 @@ fun RawTerminalScreen(
                 .padding(innerPadding)
         ) {
             // --- Compact Session Switcher ---
-            SingleChoiceSegmentedButtonRow(
+            moe.n4tsu.agyremote.ui.components.LiquidSegmented(
+                count = 2,
+                selected = if (isAlpine) 1 else 0,
+                onSelect = { idx ->
+                    viewModel.switchSession(if (idx == 1) TerminalSessionType.ALPINE_SHELL else TerminalSessionType.AGY_CLI)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(
@@ -820,54 +876,29 @@ fun RawTerminalScreen(
                             .union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Horizontal)
                     )
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                SegmentedButton(
-                    selected = !isAlpine,
-                    onClick = { viewModel.switchSession(TerminalSessionType.AGY_CLI) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {
-                        SegmentedButtonDefaults.Icon(active = !isAlpine) {
-                            Icon(
-                                imageVector = Icons.Default.Code,
-                                contentDescription = null,
-                                modifier = Modifier.size(SegmentedButtonDefaults.IconSize)
-                            )
-                        }
-                    },
-                    label = {
-                        Text(
-                            text = t("Current Engine", "Motor atual"),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                )
-                SegmentedButton(
-                    selected = isAlpine,
-                    onClick = { viewModel.switchSession(TerminalSessionType.ALPINE_SHELL) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {
-                        SegmentedButtonDefaults.Icon(active = isAlpine) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                modifier = Modifier.size(SegmentedButtonDefaults.IconSize)
-                            )
-                        }
-                    },
-                    label = {
-                        Text(
-                            text = "Alpine Shell",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                height = 42.dp
+            ) { idx, isSelected ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (idx == 0) Icons.Default.Code else Icons.Default.Terminal,
+                        contentDescription = null,
+                        tint = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (idx == 0) t("Current Engine", "Motor atual") else "Alpine Shell",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             // --- Terminal Window Container ---
@@ -1122,11 +1153,9 @@ fun RawTerminalScreen(
         }
         val canRunSheetCommand = session != null && isCurrentSessionRunning
 
-        ModalBottomSheet(
-            onDismissRequest = { showCommandsSheet = false },
+        moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+            onDismiss = { showCommandsSheet = false },
             sheetState = sheetState,
-            containerColor = BottomSheetDefaults.ContainerColor,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             LazyColumn(
                 modifier = Modifier

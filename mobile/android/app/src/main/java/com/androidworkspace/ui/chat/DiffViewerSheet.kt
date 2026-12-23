@@ -637,26 +637,29 @@ fun DiffViewerDialog(
             val allowSplitToggle = maxWidth >= 600.dp
             val useSplitView = allowSplitToggle && splitModeRequested
 
+            val glassColors = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
                     .imePadding(),
                 contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = glassColors.surface,
                 topBar = {
                     TopAppBar(
                         title = {
                             Column {
                                 Text(
-                                    text = "Diff Viewer",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = com.androidworkspace.ui.i18n.t("Diff Viewer", "Visualizar Diff"),
+                                    style = moe.n4tsu.agyremote.ui.theme.AppType.headerBrand.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = glassColors.onSurface
+                                    ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = workspacePath.substringAfterLast('/').ifBlank { "Workspace" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = workspacePath.substringAfterLast('/').ifBlank { com.androidworkspace.ui.i18n.t("Workspace", "Projeto") },
+                                    style = moe.n4tsu.agyremote.ui.theme.AppType.smallLabel.copy(color = glassColors.onSurfaceVariant),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -669,7 +672,8 @@ fun DiffViewerDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Close diff viewer"
+                                    contentDescription = com.androidworkspace.ui.i18n.t("Close diff viewer", "Fechar diff"),
+                                    tint = glassColors.onSurface
                                 )
                             }
                         },
@@ -680,7 +684,7 @@ fun DiffViewerDialog(
                                     onClick = { splitModeRequested = !splitModeRequested },
                                     label = {
                                         Text(
-                                            text = if (splitModeRequested) "Split" else "Unified",
+                                            text = if (splitModeRequested) com.androidworkspace.ui.i18n.t("Split", "Dividido") else com.androidworkspace.ui.i18n.t("Unified", "Unificado"),
                                             style = MaterialTheme.typography.labelMedium
                                         )
                                     },
@@ -703,13 +707,14 @@ fun DiffViewerDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Refresh,
-                                        contentDescription = "Refresh git diff"
+                                        contentDescription = com.androidworkspace.ui.i18n.t("Refresh git diff", "Atualizar git diff"),
+                                        tint = glassColors.onSurface
                                     )
                                 }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            containerColor = if (glassColors.isDark) glassColors.surfaceContainerHigh.copy(alpha = 0.72f) else glassColors.surface.copy(alpha = 0.88f)
                         )
                     )
                 },

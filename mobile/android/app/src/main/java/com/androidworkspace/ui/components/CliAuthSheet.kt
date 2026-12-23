@@ -196,14 +196,13 @@ fun InAppCliAuthSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = {
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = {
             manager.terminate()
             onDismiss()
         },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
     ) {
         Column(
             modifier = Modifier

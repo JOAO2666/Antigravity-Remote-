@@ -186,7 +186,8 @@ fun WorkspacesScreen(
     isDrawerOpen: Boolean = false,
     onOpenDrawer: (() -> Unit)? = null,
     onMentionInChat: (String) -> Unit = {},
-    onOpenInTerminal: (String) -> Unit = {}
+    onOpenInTerminal: (String) -> Unit = {},
+    embeddedInGlassShell: Boolean = false
 ) {
     val context = LocalContext.current
     val conversations by workspacesViewModel.conversations.collectAsState()
@@ -274,8 +275,8 @@ fun WorkspacesScreen(
                         }
                         is ExternalWorkspaceResult.PermissionRequired -> {
                             val res = snackbarHostState.showSnackbar(
-                                message = "All Files Access is required to open external storage folders.",
-                                actionLabel = "Grant",
+                                message = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "All Files Access is required to open external storage folders.", "Acesso a todos os arquivos necessário para abrir pastas externas."),
+                                actionLabel = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Grant", "Permitir"),
                                 duration = SnackbarDuration.Long
                             )
                             if (res == SnackbarResult.ActionPerformed) {
@@ -283,7 +284,7 @@ fun WorkspacesScreen(
                             }
                         }
                         is ExternalWorkspaceResult.InvalidPath -> {
-                            snackbarHostState.showSnackbar("Could not resolve storage folder path.")
+                            snackbarHostState.showSnackbar(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Could not resolve storage folder path.", "Não foi possível resolver o caminho da pasta."))
                         }
                         is ExternalWorkspaceResult.UnsupportedProvider -> {
                             snackbarHostState.showSnackbar(
@@ -313,77 +314,124 @@ fun WorkspacesScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = if (embeddedInGlassShell) Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
+        contentWindowInsets = if (embeddedInGlassShell) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
         topBar = {
-            TopAppBar(
-                windowInsets = TopAppBarDefaults.windowInsets.union(
-                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                ),
-                navigationIcon = {
-                    if (onOpenDrawer != null) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = t("Open navigation menu", "Abrir menu")
+            if (embeddedInGlassShell) {
+                moe.n4tsu.agyremote.ui.components.GlassTopBar(
+                    title = t("Workspaces", "Projetos"),
+                    subtitle = t(
+                        "${workspaces.size} workspaces • ${conversations.size} sessions",
+                        "${workspaces.size} projetos • ${conversations.size} sessões"
+                    ),
+                    onBack = onOpenDrawer,
+                    actions = {
+                        moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                            icon = Icons.Default.FolderShared,
+                            contentDescription = t("Add Device Folder", "Adicionar pasta do dispositivo"),
+                            onClick = { safFolderPicker.launch(null) }
+                        )
+                        moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                            icon = Icons.Default.CreateNewFolder,
+                            contentDescription = t("New Internal Workspace", "Novo projeto interno"),
+                            onClick = {
+                                newFolderError = null
+                                showNewFolderDialog = true
+                            }
+                        )
+                        moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = t("Refresh", "Atualizar"),
+                            onClick = { workspacesViewModel.refresh() }
+                        )
+                    }
+                )
+            } else {
+                TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    ),
+                    navigationIcon = {
+                        if (onOpenDrawer != null) {
+                            IconButton(onClick = onOpenDrawer) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = t("Open navigation menu", "Abrir menu")
+                                )
+                            }
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = t("Workspaces & History", "Projetos e Histórico"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = t(
+                                    "${workspaces.size} workspaces • ${conversations.size} saved sessions",
+                                    "${workspaces.size} projetos • ${conversations.size} sessões salvas"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = t("Workspaces & History", "Projetos e Histórico"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${workspaces.size} workspaces • ${conversations.size} saved sessions",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { safFolderPicker.launch(null) }) {
-                        Icon(
-                            imageVector = Icons.Default.FolderShared,
-                            contentDescription = "Add Device Folder"
-                        )
-                    }
-                    IconButton(onClick = {
-                        newFolderError = null
-                        showNewFolderDialog = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.CreateNewFolder,
-                            contentDescription = "New Internal Workspace"
-                        )
-                    }
-                    IconButton(onClick = { workspacesViewModel.refresh() }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = t("Refresh", "Atualizar")
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    },
+                    actions = {
+                        IconButton(onClick = { safFolderPicker.launch(null) }) {
+                            Icon(
+                                imageVector = Icons.Default.FolderShared,
+                                contentDescription = t("Add Device Folder", "Adicionar pasta do dispositivo")
+                            )
+                        }
+                        IconButton(onClick = {
+                            newFolderError = null
+                            showNewFolderDialog = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.CreateNewFolder,
+                                contentDescription = t("New Internal Workspace", "Novo projeto interno")
+                            )
+                        }
+                        IconButton(onClick = { workspacesViewModel.refresh() }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = t("Refresh", "Atualizar")
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
                 )
-            )
+            }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onStartNewChat,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("New Chat") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            )
+            if (embeddedInGlassShell) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+                    moe.n4tsu.agyremote.ui.components.GlassPillButton(
+                        text = t("New Chat", "Novo Chat"),
+                        icon = Icons.Default.Add,
+                        filled = true,
+                        onClick = onStartNewChat,
+                        modifier = Modifier.height(48.dp)
+                    )
+                }
+            } else {
+                ExtendedFloatingActionButton(
+                    onClick = onStartNewChat,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text(t("New Chat", "Novo Chat")) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -645,10 +693,9 @@ fun WorkspacesScreen(
                 }
             }
         }
-        ModalBottomSheet(
-            onDismissRequest = { workspacesViewModel.closeFileBrowser() },
+        moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+            onDismiss = { workspacesViewModel.closeFileBrowser() },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             BackHandler(enabled = !isDrawerOpen && !treeViewEnabled && currentSubpath.isNotEmpty()) {
                 workspacesViewModel.navigateUp()
@@ -3472,9 +3519,8 @@ fun FilePreviewDialog(
             }
 
             if (showOutlineSheet) {
-                ModalBottomSheet(
-                    onDismissRequest = { showOutlineSheet = false },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+                    onDismiss = { showOutlineSheet = false },
                 ) {
                     Column(
                         modifier = Modifier

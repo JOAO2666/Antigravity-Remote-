@@ -24,7 +24,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import dev.chrisbanes.haze.hazeSource
+import moe.n4tsu.agyremote.ui.components.glass
+import moe.n4tsu.agyremote.ui.components.glassSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -146,6 +151,9 @@ fun LiveVoiceOverlay(
     val canDrawOverlays = rememberCanDrawOverlays()
     val reducedMotion = LocalReducedMotion.current
     val hostView = LocalView.current
+    val c = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
+
     DisposableEffect(hostView) {
         val prev = hostView.keepScreenOn
         hostView.keepScreenOn = true
@@ -155,66 +163,77 @@ fun LiveVoiceOverlay(
     }
 
     var showRouteMenu by remember { mutableStateOf(false) }
-
     BackHandler(onBack = onMinimize)
 
-    // Render directly inside the Activity window (not a secondary Dialog window) so edge-to-edge
-    // WindowInsets.statusBars and WindowInsets.navigationBars are always honored cleanly.
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent()
+    moe.n4tsu.agyremote.ui.components.ProvideGlass(haze) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(c.surface)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent()
+                        }
                     }
                 }
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .hazeSource(haze)
+                    .glassSource()
+            ) {
+                moe.n4tsu.agyremote.ui.effects.AmbientBackdrop()
             }
-    ) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
+
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        IconButton(
+                        moe.n4tsu.agyremote.ui.components.GlassCircleButton(
+                            size = moe.n4tsu.agyremote.ui.theme.Metrics.HEADER_BUTTON.dp,
                             onClick = onMinimize,
-                            modifier = Modifier.size(48.dp)
+                            contentDescription = t("Minimize Live Voice and show chat", "Minimizar Voz ao Vivo")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = t("Minimize Live Voice and show chat", "Minimizar Voz ao Vivo"),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                contentDescription = null,
+                                tint = c.onSurface,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Live Voice (/voice live)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = t("Live Voice", "Voz ao Vivo"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.headerBrand.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.onSurface
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = buildString {
-                                    append(if (state.handsFreeDuplex) "Duplex: On" else "Duplex: Off")
+                                    append(if (state.handsFreeDuplex) t("Duplex: On", "Duplex: Ativo") else t("Duplex: Off", "Duplex: Desativado"))
                                     append(" • ")
-                                    append(state.selectedRoute.label)
-                                    if (state.isAecActive) append(" • Echo cancel on")
+                                    append(localizedRouteLabel(state.selectedRoute))
+                                    if (state.isAecActive) append(t(" • Echo cancel on", " • Cancel. eco"))
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.smallLabel.copy(color = c.onSurfaceVariant),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -227,237 +246,87 @@ fun LiveVoiceOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(start = 8.dp, end = 8.dp, top = 4.dp)
                     ) {
-                        FilterChip(
-                            selected = state.handsFreeDuplex,
-                            onClick = onToggleHandsFreeDuplex,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (state.handsFreeDuplex) Icons.Rounded.GraphicEq else Icons.Rounded.TouchApp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = if (state.handsFreeDuplex) "Duplex: On" else "Duplex: Off",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            }
-                        )
-
-                        FilterChip(
-                            selected = canDrawOverlays,
-                            onClick = {
-                                onRequestOverlayPermission?.invoke()
-                                    ?: launchOverlayPermissionSettings(context)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.PictureInPictureAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = if (canDrawOverlays) "Float outside app: On" else "Float outside app",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            }
-                        )
-                    }
-                }
-            },
-            bottomBar = {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(28.dp),
-                        tonalElevation = 2.dp,
-                        modifier = Modifier
-                            .widthIn(max = 460.dp)
-                            .fillMaxWidth()
-                    ) {
+                        val chipShape = CircleShape
+                        val duplexSelected = state.handsFreeDuplex
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .clip(chipShape)
+                                .background(
+                                    if (duplexSelected) moe.n4tsu.agyremote.ui.theme.Brand.mint.copy(alpha = if (c.isDark) 0.22f else 0.18f)
+                                    else c.onSurface.copy(alpha = if (c.isDark) 0.10f else 0.06f),
+                                    chipShape
+                                )
+                                .border(
+                                    0.75.dp,
+                                    if (duplexSelected) moe.n4tsu.agyremote.ui.theme.Brand.mint.copy(alpha = 0.55f)
+                                    else moe.n4tsu.agyremote.ui.components.glassBorderColor(),
+                                    chipShape
+                                )
+                                .clickable(onClick = onToggleHandsFreeDuplex)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            // 1. Audio Output Route
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                val routeIcon = when (state.selectedRoute) {
-                                    VoiceAudioRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
-                                    VoiceAudioRoute.WIRED_HEADSET -> Icons.Rounded.Headset
-                                    VoiceAudioRoute.EARPIECE -> Icons.Rounded.PhoneInTalk
-                                    VoiceAudioRoute.SPEAKER -> Icons.Rounded.VolumeUp
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    FilledTonalIconButton(
-                                        onClick = { showRouteMenu = true },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = routeIcon,
-                                            contentDescription = "Audio output: ${state.selectedRoute.label}"
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = state.selectedRoute.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showRouteMenu,
-                                    onDismissRequest = { showRouteMenu = false }
-                                ) {
-                                    state.availableRoutes.forEach { route ->
-                                        val isRouteSelected = route == state.selectedRoute
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = route.label,
-                                                    fontWeight = if (isRouteSelected) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            trailingIcon = if (isRouteSelected) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            } else null,
-                                            modifier = Modifier.semantics {
-                                                selected = isRouteSelected
-                                            },
-                                            onClick = {
-                                                onSelectRoute(route)
-                                                showRouteMenu = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+                            Icon(
+                                imageVector = if (duplexSelected) Icons.Rounded.GraphicEq else Icons.Rounded.TouchApp,
+                                contentDescription = null,
+                                tint = if (duplexSelected) moe.n4tsu.agyremote.ui.theme.Brand.mint else c.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (duplexSelected) t("Duplex: On", "Duplex: Ativo") else t("Duplex: Off", "Duplex: Off"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(12.5f, FontWeight.SemiBold, c.onSurface),
+                                maxLines = 1
+                            )
+                        }
 
-                            // 2. Mute / Unmute Mic
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                FilledIconToggleButton(
-                                    checked = state.isMuted,
-                                    onCheckedChange = { onToggleMute() },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                                        contentDescription = if (state.isMuted) "Unmute microphone" else "Mute microphone"
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (state.isMuted) "Unmute" else "Mute",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                        Row(
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(
+                                    if (canDrawOverlays) moe.n4tsu.agyremote.ui.theme.Brand.sky.copy(alpha = if (c.isDark) 0.22f else 0.18f)
+                                    else c.onSurface.copy(alpha = if (c.isDark) 0.10f else 0.06f),
+                                    chipShape
                                 )
-                            }
-
-                            // 3. Interrupt / Speak Now
-                            val canInterrupt = state.state == LiveVoiceState.SPEAKING ||
-                                state.state == LiveVoiceState.THINKING
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                FilledTonalIconButton(
-                                    onClick = onInterrupt,
-                                    enabled = canInterrupt,
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FrontHand,
-                                        contentDescription = t("Interrupt AI and speak", "Interromper IA e falar")
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = t("Interrupt", "Interromper"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (canInterrupt) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                    },
-                                    maxLines = 1
+                                .border(
+                                    0.75.dp,
+                                    if (canDrawOverlays) moe.n4tsu.agyremote.ui.theme.Brand.sky.copy(alpha = 0.55f)
+                                    else moe.n4tsu.agyremote.ui.components.glassBorderColor(),
+                                    chipShape
                                 )
-                            }
-
-                            // 4. End Live Session
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                FilledIconButton(
-                                    onClick = onEndSession,
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    ),
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = t("End Live Voice session", "Encerrar Voz ao Vivo")
-                                    )
+                                .clickable {
+                                    onRequestOverlayPermission?.invoke()
+                                        ?: launchOverlayPermissionSettings(context)
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = t("End", "Encerrar"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    maxLines = 1
-                                )
-                            }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = null,
+                                tint = if (canDrawOverlays) moe.n4tsu.agyremote.ui.theme.Brand.sky else c.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (canDrawOverlays) t("Float outside app: On", "Bolha externa: Ativa") else t("Float outside app", "Flutuar fora do app"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(12.5f, FontWeight.SemiBold, c.onSurface),
+                                maxLines = 1
+                            )
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 20.dp)
-            ) {
+
+                // Center Orb & Status
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxSize()
+                        .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp)
+                        .padding(horizontal = 24.dp, vertical = 12.dp)
                 ) {
                     LiveVoiceOrb(
                         state = state,
@@ -473,35 +342,32 @@ fun LiveVoiceOverlay(
                         }
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     Text(
-                        text = state.statusLabel,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = localizedVoiceStatusLabel(state),
+                        style = moe.n4tsu.agyremote.ui.theme.AppType.sans(24f, FontWeight.SemiBold, c.onSurface),
                         textAlign = TextAlign.Center
                     )
 
                     val helperHint = when (state.state) {
-                        LiveVoiceState.LISTENING -> "Speak naturally — I'll respond when you pause"
-                        LiveVoiceState.THINKING -> "Working on your request..."
+                        LiveVoiceState.LISTENING -> t("Speak naturally — I'll respond when you pause", "Fale naturalmente — respondo quando você pausar")
+                        LiveVoiceState.THINKING -> t("Working on your request...", "Processando seu pedido...")
                         LiveVoiceState.SPEAKING -> if (state.handsFreeDuplex) {
-                            "Start speaking or tap Interrupt to chime in"
+                            t("Start speaking or tap Interrupt to chime in", "Comece a falar ou toque em Interromper")
                         } else {
-                            "Tap Interrupt or the logo to ask a follow-up"
+                            t("Tap Interrupt or the logo to ask a follow-up", "Toque em Interromper ou no logo para falar")
                         }
-                        LiveVoiceState.MUTED -> "Microphone is muted — tap Unmute or the logo"
-                        LiveVoiceState.INTERRUPTING -> "Switching back to listening..."
-                        LiveVoiceState.ERROR -> "Voice couldn't start — check mic permissions"
+                        LiveVoiceState.MUTED -> t("Microphone is muted — tap Unmute or the logo", "Microfone mudo — toque para ativar")
+                        LiveVoiceState.INTERRUPTING -> t("Switching back to listening...", "Voltando a ouvir...")
+                        LiveVoiceState.ERROR -> t("Voice couldn't start — check mic permissions", "Não foi possível iniciar a voz — verifique o microfone")
                         LiveVoiceState.IDLE -> ""
                     }
                     if (helperHint.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = helperHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = moe.n4tsu.agyremote.ui.theme.AppType.sans(14f, color = c.onSurfaceVariant),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -511,30 +377,29 @@ fun LiveVoiceOverlay(
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically()
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.padding(top = 10.dp)
+                        val toolShape = RoundedCornerShape(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .padding(top = 14.dp)
+                                .clip(toolShape)
+                                .background(c.surfaceContainerHigh.copy(alpha = if (c.isDark) 0.72f else 0.85f), toolShape)
+                                .border(0.75.dp, moe.n4tsu.agyremote.ui.components.glassBorderColor(), toolShape)
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = state.activeToolLabel.orEmpty(),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = moe.n4tsu.agyremote.ui.theme.Brand.sky,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = state.activeToolLabel.orEmpty(),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(13f, FontWeight.Medium, c.onSurface),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -545,49 +410,243 @@ fun LiveVoiceOverlay(
                         exit = fadeOut() + shrinkVertically()
                     ) {
                         val isFatalError = state.errorMessage != null
-                        Surface(
-                            color = if (isFatalError) {
-                                MaterialTheme.colorScheme.errorContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            shape = RoundedCornerShape(14.dp),
+                        val noticeShape = RoundedCornerShape(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .widthIn(max = 520.dp)
                                 .fillMaxWidth()
-                                .padding(top = 10.dp)
+                                .padding(top = 14.dp)
+                                .clip(noticeShape)
+                                .background(
+                                    if (isFatalError) c.errorRed.copy(alpha = if (c.isDark) 0.22f else 0.14f)
+                                    else c.surfaceContainerHigh.copy(alpha = if (c.isDark) 0.72f else 0.85f),
+                                    noticeShape
+                                )
+                                .border(
+                                    0.75.dp,
+                                    if (isFatalError) c.errorRed.copy(alpha = 0.45f)
+                                    else moe.n4tsu.agyremote.ui.components.glassBorderColor(),
+                                    noticeShape
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = if (isFatalError) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = noticeText.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isFatalError) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (isFatalError) {
-                                    TextButton(onClick = onRetryStart) {
-                                        Text("Retry")
-                                    }
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = if (isFatalError) c.errorRed else c.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = noticeText.orEmpty(),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(13f, color = c.onSurface),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isFatalError) {
+                                TextButton(onClick = onRetryStart) {
+                                    Text(t("Retry", "Tentar"), color = c.errorRed, fontWeight = FontWeight.SemiBold)
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Floating Liquid Glass Bottom Dock
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout))
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp)
+                ) {
+                    val dockShape = RoundedCornerShape(30.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .widthIn(max = 460.dp)
+                            .fillMaxWidth()
+                            .clip(dockShape)
+                            .glass(dockShape)
+                            .background(
+                                if (c.isDark) c.surfaceContainerHigh.copy(alpha = 0.48f) else c.surface.copy(alpha = 0.68f),
+                                dockShape
+                            )
+                            .border(0.75.dp, moe.n4tsu.agyremote.ui.components.glassBorderColor(), dockShape)
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
+                    ) {
+                        // 1. Audio Output Route
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val routeIcon = when (state.selectedRoute) {
+                                VoiceAudioRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+                                VoiceAudioRoute.WIRED_HEADSET -> Icons.Rounded.Headset
+                                VoiceAudioRoute.EARPIECE -> Icons.Rounded.PhoneInTalk
+                                VoiceAudioRoute.SPEAKER -> Icons.Rounded.VolumeUp
+                            }
+                            val selectedRouteLabel = localizedRouteLabel(state.selectedRoute)
+                            val routeContentDesc = "${t("Audio output", "Saída de áudio")}: $selectedRouteLabel"
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(c.onSurface.copy(alpha = if (c.isDark) 0.12f else 0.08f))
+                                        .border(0.75.dp, moe.n4tsu.agyremote.ui.components.glassBorderColor(), CircleShape)
+                                        .clickable { showRouteMenu = true }
+                                        .semantics {
+                                            contentDescription = routeContentDesc
+                                            role = Role.Button
+                                        }
+                                ) {
+                                    Icon(routeIcon, contentDescription = null, tint = c.onSurface, modifier = Modifier.size(22.dp))
+                                }
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    text = selectedRouteLabel,
+                                    style = moe.n4tsu.agyremote.ui.theme.AppType.sans(11.5f, color = c.onSurfaceVariant),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showRouteMenu,
+                                onDismissRequest = { showRouteMenu = false }
+                            ) {
+                                state.availableRoutes.forEach { route ->
+                                    val isRouteSelected = route == state.selectedRoute
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = localizedRouteLabel(route),
+                                                fontWeight = if (isRouteSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        trailingIcon = if (isRouteSelected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                        } else null,
+                                        modifier = Modifier.semantics { selected = isRouteSelected },
+                                        onClick = {
+                                            onSelectRoute(route)
+                                            showRouteMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2. Mute / Unmute Mic
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val muteContentDesc = if (state.isMuted) t("Unmute microphone", "Ativar microfone") else t("Mute microphone", "Silenciar microfone")
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (state.isMuted) c.errorRed.copy(alpha = if (c.isDark) 0.28f else 0.18f)
+                                        else c.onSurface.copy(alpha = if (c.isDark) 0.12f else 0.08f)
+                                    )
+                                    .border(
+                                        0.75.dp,
+                                        if (state.isMuted) c.errorRed.copy(alpha = 0.5f)
+                                        else moe.n4tsu.agyremote.ui.components.glassBorderColor(),
+                                        CircleShape
+                                    )
+                                    .clickable(onClick = onToggleMute)
+                                    .semantics {
+                                        contentDescription = muteContentDesc
+                                        role = Role.Button
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    tint = if (state.isMuted) c.errorRed else c.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = if (state.isMuted) t("Unmute", "Ativar") else t("Mute", "Silenciar"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(11.5f, color = if (state.isMuted) c.errorRed else c.onSurfaceVariant),
+                                maxLines = 1
+                            )
+                        }
+
+                        // 3. Interrupt / Speak Now
+                        val canInterrupt = state.state == LiveVoiceState.SPEAKING || state.state == LiveVoiceState.THINKING
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val interruptContentDesc = t("Interrupt AI and speak", "Interromper IA e falar")
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(c.onSurface.copy(alpha = if (canInterrupt) (if (c.isDark) 0.16f else 0.10f) else 0.05f))
+                                    .border(0.75.dp, moe.n4tsu.agyremote.ui.components.glassBorderColor().copy(alpha = if (canInterrupt) 1f else 0.4f), CircleShape)
+                                    .then(if (canInterrupt) Modifier.clickable(onClick = onInterrupt) else Modifier)
+                                    .semantics {
+                                        contentDescription = interruptContentDesc
+                                        role = Role.Button
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FrontHand,
+                                    contentDescription = null,
+                                    tint = if (canInterrupt) c.onSurface else c.onSurfaceMuted,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = t("Interrupt", "Interromper"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(11.5f, color = if (canInterrupt) c.onSurface else c.onSurfaceMuted),
+                                maxLines = 1
+                            )
+                        }
+
+                        // 4. End Live Session
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val endSessionContentDesc = t("End Live Voice session", "Encerrar Voz ao Vivo")
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(c.errorRed.copy(alpha = if (c.isDark) 0.30f else 0.18f))
+                                    .border(0.75.dp, c.errorRed.copy(alpha = 0.55f), CircleShape)
+                                    .clickable(onClick = onEndSession)
+                                    .semantics {
+                                        contentDescription = endSessionContentDesc
+                                        role = Role.Button
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    tint = c.errorRed,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = t("End", "Encerrar"),
+                                style = moe.n4tsu.agyremote.ui.theme.AppType.sans(11.5f, FontWeight.Medium, c.errorRed),
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -597,11 +656,31 @@ fun LiveVoiceOverlay(
 }
 
 @Composable
+private fun localizedRouteLabel(route: VoiceAudioRoute): String = when (route) {
+    VoiceAudioRoute.SPEAKER -> t(route.label, "Viva-voz")
+    VoiceAudioRoute.EARPIECE -> t(route.label, "Auricular")
+    VoiceAudioRoute.WIRED_HEADSET -> t(route.label, "Fone com fio")
+    VoiceAudioRoute.BLUETOOTH -> "Bluetooth"
+}
+
+@Composable
+private fun localizedVoiceStatusLabel(state: LiveVoiceUiState): String = when (state.state) {
+    LiveVoiceState.LISTENING -> t("Listening", "Ouvindo")
+    LiveVoiceState.SPEAKING -> t("Speaking", "Falando")
+    LiveVoiceState.THINKING -> if (state.statusLabel.startsWith("Connecting", ignoreCase = true)) t("Connecting...", "Conectando...") else t("Thinking", "Pensando")
+    LiveVoiceState.MUTED -> t("Muted", "Silenciado")
+    LiveVoiceState.INTERRUPTING -> t("Interrupting...", "Interrompendo...")
+    LiveVoiceState.ERROR -> t("Connection error", "Erro na conexão")
+    LiveVoiceState.IDLE -> t("Ready", "Pronto")
+}
+
+@Composable
 private fun LiveVoiceOrb(
     state: LiveVoiceUiState,
     reducedMotion: Boolean,
     onClick: () -> Unit
 ) {
+    val c = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current
     val normalizedMic = ((state.micRmsDb + 55f) / 40f).coerceIn(0f, 1f)
     val smoothMic by animateFloatAsState(
         targetValue = if (state.state == LiveVoiceState.LISTENING) normalizedMic else 0f,
@@ -614,10 +693,10 @@ private fun LiveVoiceOrb(
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "orb_idle_pulse")
         infiniteTransition.animateFloat(
-            initialValue = 0.96f,
-            targetValue = 1.06f,
+            initialValue = 0.94f,
+            targetValue = 1.08f,
             animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = FastOutSlowInEasing),
+                animation = tween(950, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "orb_pulse"
@@ -626,78 +705,89 @@ private fun LiveVoiceOrb(
 
     val scale = when {
         reducedMotion -> 1f
-        state.state == LiveVoiceState.LISTENING -> 1f + (smoothMic * 0.24f)
+        state.state == LiveVoiceState.LISTENING -> 1f + (smoothMic * 0.28f)
         state.state == LiveVoiceState.SPEAKING -> pulse
+        state.state == LiveVoiceState.THINKING -> 0.98f + (pulse - 0.94f) * 0.5f
         else -> 1f
     }
 
-    val orbRingColor by animateColorAsState(
+    val haloColor by animateColorAsState(
         targetValue = when (state.state) {
-            LiveVoiceState.LISTENING -> MaterialTheme.colorScheme.primaryContainer
-            LiveVoiceState.SPEAKING -> MaterialTheme.colorScheme.secondaryContainer
+            LiveVoiceState.LISTENING -> moe.n4tsu.agyremote.ui.theme.Brand.mint
+            LiveVoiceState.SPEAKING -> moe.n4tsu.agyremote.ui.theme.Brand.sky
             LiveVoiceState.THINKING,
-            LiveVoiceState.INTERRUPTING -> MaterialTheme.colorScheme.tertiaryContainer
-            LiveVoiceState.MUTED -> MaterialTheme.colorScheme.surfaceContainerHighest
-            LiveVoiceState.ERROR -> MaterialTheme.colorScheme.errorContainer
-            LiveVoiceState.IDLE -> MaterialTheme.colorScheme.surfaceContainerHigh
+            LiveVoiceState.INTERRUPTING -> moe.n4tsu.agyremote.ui.theme.Brand.violet
+            LiveVoiceState.MUTED -> c.onSurfaceMuted
+            LiveVoiceState.ERROR -> c.errorRed
+            LiveVoiceState.IDLE -> moe.n4tsu.agyremote.ui.theme.Brand.mint
         },
-        label = "orb_ring_color"
-    )
-
-    val orbAccentColor by animateColorAsState(
-        targetValue = when (state.state) {
-            LiveVoiceState.LISTENING -> MaterialTheme.colorScheme.primary
-            LiveVoiceState.SPEAKING -> MaterialTheme.colorScheme.secondary
-            LiveVoiceState.THINKING,
-            LiveVoiceState.INTERRUPTING -> MaterialTheme.colorScheme.tertiary
-            LiveVoiceState.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
-            LiveVoiceState.ERROR -> MaterialTheme.colorScheme.error
-            LiveVoiceState.IDLE -> MaterialTheme.colorScheme.onSurface
-        },
-        label = "orb_accent_color"
+        label = "orb_halo_color"
     )
 
     val actionDesc = when (state.state) {
-        LiveVoiceState.MUTED -> "Voice muted. Tap to unmute"
-        LiveVoiceState.SPEAKING -> "Agent speaking. Tap to interrupt"
-        LiveVoiceState.THINKING -> "Agent thinking. Tap to interrupt"
-        LiveVoiceState.ERROR -> "Voice error. Tap to retry"
+        LiveVoiceState.MUTED -> t("Voice muted. Tap to unmute", "Voz silenciada. Toque para ativar")
+        LiveVoiceState.SPEAKING -> t("Agent speaking. Tap to interrupt", "Agente falando. Toque para interromper")
+        LiveVoiceState.THINKING -> t("Agent thinking. Tap to interrupt", "Agente pensando. Toque para interromper")
+        LiveVoiceState.ERROR -> t("Voice error. Tap to retry", "Erro na voz. Toque para tentar novamente")
         else -> state.statusLabel
     }
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(188.dp)
+        modifier = Modifier.size(216.dp)
     ) {
-        // Outer reactive halo
+        // Outer diffused gradient halo
         Box(
             modifier = Modifier
-                .size(164.dp)
+                .size(192.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    alpha = if (state.state == LiveVoiceState.MUTED) 0.25f else 0.45f
+                    alpha = if (state.state == LiveVoiceState.MUTED) 0.16f else 0.34f
                 }
                 .clip(CircleShape)
-                .background(orbRingColor)
+                .background(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(haloColor.copy(alpha = 0.70f), haloColor.copy(alpha = 0f))
+                    )
+                )
+        )
+
+        // Secondary crisp ring
+        Box(
+            modifier = Modifier
+                .size(156.dp)
+                .graphicsLayer {
+                    val ringScale = if (state.state == LiveVoiceState.LISTENING) 1f + smoothMic * 0.16f else 1f
+                    scaleX = ringScale
+                    scaleY = ringScale
+                }
+                .clip(CircleShape)
+                .border(1.25.dp, haloColor.copy(alpha = if (state.state == LiveVoiceState.MUTED) 0.25f else 0.55f), CircleShape)
         )
 
         if (state.state == LiveVoiceState.THINKING) {
             CircularProgressIndicator(
-                modifier = Modifier.size(144.dp),
+                modifier = Modifier.size(156.dp),
                 strokeWidth = 3.dp,
-                color = orbAccentColor,
-                trackColor = orbRingColor.copy(alpha = 0.35f)
+                color = haloColor,
+                trackColor = haloColor.copy(alpha = 0.20f)
             )
         }
 
-        // Medium-big Android Workspace brand logo at center
+        // Center Frosted Glass Orb with AntigravityLogo
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(128.dp)
+                .size(134.dp)
                 .clip(CircleShape)
-                .background(orbRingColor.copy(alpha = 0.85f))
+                .glass(CircleShape)
+                .background(
+                    if (c.isDark) c.surfaceContainerHigh.copy(alpha = 0.55f)
+                    else Color.White.copy(alpha = 0.72f),
+                    CircleShape
+                )
+                .border(1.dp, haloColor.copy(alpha = 0.45f), CircleShape)
                 .clickable(onClick = onClick)
                 .semantics {
                     contentDescription = actionDesc
@@ -705,41 +795,27 @@ private fun LiveVoiceOrb(
                 }
         ) {
             AntigravityLogo(
-                size = 84.dp,
+                size = 82.dp,
                 contentDescription = null
             )
 
-            // Small non-obstructive status badge when muted or in error state
             if (state.state == LiveVoiceState.MUTED || state.state == LiveVoiceState.ERROR) {
-                Surface(
-                    color = if (state.state == LiveVoiceState.ERROR) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    shape = CircleShape,
-                    tonalElevation = 4.dp,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
                         .size(30.dp)
+                        .clip(CircleShape)
+                        .background(if (state.state == LiveVoiceState.ERROR) c.errorRed else c.surfaceContainerHighest)
+                        .border(1.dp, moe.n4tsu.agyremote.ui.components.glassBorderColor(), CircleShape)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (state.state == LiveVoiceState.ERROR) {
-                                Icons.Rounded.ErrorOutline
-                            } else {
-                                Icons.Rounded.MicOff
-                            },
-                            contentDescription = null,
-                            tint = if (state.state == LiveVoiceState.ERROR) {
-                                MaterialTheme.colorScheme.onError
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (state.state == LiveVoiceState.ERROR) Icons.Rounded.ErrorOutline else Icons.Rounded.MicOff,
+                        contentDescription = null,
+                        tint = if (state.state == LiveVoiceState.ERROR) Color.White else c.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }
@@ -1292,145 +1368,143 @@ fun MinimizedVoiceFloatingPill(
     onEndSession: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current
     val haptic = LocalHapticFeedback.current
+    val pillShape = RoundedCornerShape(28.dp)
     val muteCorner by animateDpAsState(
         targetValue = if (state.isMuted) 12.dp else 20.dp,
         animationSpec = AgyMotion.spatialFast(),
         label = "floating_pill_mute_corner"
     )
-    val muteContainerColor by animateColorAsState(
-        targetValue = if (state.isMuted) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
-        animationSpec = AgyMotion.effectsFast(),
-        label = "floating_pill_mute_bg"
-    )
-    val muteContentColor by animateColorAsState(
-        targetValue = if (state.isMuted) {
-            MaterialTheme.colorScheme.onErrorContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = AgyMotion.effectsFast(),
-        label = "floating_pill_mute_fg"
-    )
+    val muteBg = if (state.isMuted) {
+        c.errorRed.copy(alpha = if (c.isDark) 0.30f else 0.18f)
+    } else {
+        c.onSurface.copy(alpha = if (c.isDark) 0.14f else 0.08f)
+    }
+    val muteFg = if (state.isMuted) c.errorRed else c.onSurface
     val muteInteractionSource = remember { MutableInteractionSource() }
+    val statusLabel = localizedVoiceStatusLabel(state)
+    val expandContentDesc = "${t("Expand Live Voice", "Expandir Voz ao Vivo")}: $statusLabel"
+    val muteToggleContentDesc = if (state.isMuted) t("Unmute microphone", "Ativar microfone") else t("Mute microphone", "Silenciar microfone")
+    val muteStateDesc = if (state.isMuted) t("Muted", "Silenciado") else t("Unmuted", "Ativo")
+    val disconnectContentDesc = t("Disconnect Live Voice", "Encerrar Voz ao Vivo")
 
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = null,
-        tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier
+            .clip(pillShape)
+            .glass(pillShape)
+            .background(
+                if (c.isDark) c.surfaceContainerHigh.copy(alpha = 0.65f) else c.surface.copy(alpha = 0.80f),
+                pillShape
+            )
+            .border(0.75.dp, moe.n4tsu.agyremote.ui.components.glassBorderColor(), pillShape)
+            .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable(onClick = onExpand)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = expandContentDesc
+                }
+                .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clickable(onClick = onExpand)
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Expand Live Voice: ${state.statusLabel}"
-                    }
-                    .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+            MinimizedVoiceLogoOrb(
+                state = state,
+                onExpand = null,
+                orbSize = 36.dp
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.widthIn(max = 128.dp)
             ) {
-                MinimizedVoiceLogoOrb(
-                    state = state,
-                    onExpand = null,
-                    orbSize = 36.dp
+                Text(
+                    text = statusLabel,
+                    style = moe.n4tsu.agyremote.ui.theme.AppType.sans(
+                        12.5f,
+                        FontWeight.Bold,
+                        if (state.state == LiveVoiceState.ERROR) c.errorRed else c.onSurface
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.widthIn(max = 128.dp)
-                ) {
-                    Text(
-                        text = state.statusLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (state.state == LiveVoiceState.ERROR) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    MiniVoiceWaveformBars(state = state)
-                }
+                MiniVoiceWaveformBars(state = state)
             }
+        }
 
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(muteCorner + 4.dp))
+                .toggleable(
+                    value = state.isMuted,
+                    interactionSource = muteInteractionSource,
+                    indication = LocalIndication.current,
+                    role = Role.Switch,
+                    onValueChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleMute()
+                    }
+                )
+                .semantics {
+                    contentDescription = muteToggleContentDesc
+                    stateDescription = muteStateDesc
+                }
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(muteCorner + 4.dp))
-                    .toggleable(
-                        value = state.isMuted,
-                        interactionSource = muteInteractionSource,
-                        indication = LocalIndication.current,
-                        role = Role.Switch,
-                        onValueChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleMute()
-                        }
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(muteCorner))
+                    .background(muteBg)
+                    .border(
+                        0.75.dp,
+                        if (state.isMuted) c.errorRed.copy(alpha = 0.45f)
+                        else moe.n4tsu.agyremote.ui.components.glassBorderColor(),
+                        RoundedCornerShape(muteCorner)
                     )
-                    .semantics {
-                        contentDescription = if (state.isMuted) "Unmute microphone" else "Mute microphone"
-                        stateDescription = if (state.isMuted) "Muted" else "Unmuted"
-                    }
             ) {
-                Surface(
-                    shape = RoundedCornerShape(muteCorner),
-                    color = muteContainerColor,
-                    contentColor = muteContentColor,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = muteFg,
+                    modifier = Modifier.size(18.dp)
+                )
             }
+        }
 
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onEndSession)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = disconnectContentDesc
+                }
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onEndSession)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = "Disconnect Live Voice"
-                    }
+                    .background(c.errorRed.copy(alpha = if (c.isDark) 0.28f else 0.18f))
+                    .border(0.75.dp, c.errorRed.copy(alpha = 0.48f), CircleShape)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = c.errorRed,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

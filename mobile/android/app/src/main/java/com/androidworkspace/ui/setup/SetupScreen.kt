@@ -162,7 +162,8 @@ fun SetupScreen(
     onSetupComplete: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenTerminal: () -> Unit = {},
-    onOpenAlpineCommand: (AlpineQuickCommand) -> Unit = {}
+    onOpenAlpineCommand: (AlpineQuickCommand) -> Unit = {},
+    embeddedInGlassShell: Boolean = false
 ) {
     val stage by viewModel.currentStage.collectAsState()
     val alpineState by viewModel.alpineInstallState.collectAsState()
@@ -236,9 +237,9 @@ fun SetupScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(if (embeddedInGlassShell) Color.Transparent else MaterialTheme.colorScheme.surface)
             .displayCutoutPadding()
-            .statusBarsPadding()
+            .then(if (embeddedInGlassShell) Modifier else Modifier.statusBarsPadding())
             .navigationBarsPadding()
             .imePadding()
     ) {
@@ -249,15 +250,15 @@ fun SetupScreen(
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (embeddedInGlassShell) 4.dp else 10.dp))
 
             AntigravityLogo(
-                size = if (isLandscape) 44.dp else 76.dp,
+                size = if (isLandscape) 44.dp else 72.dp,
                 modifier = Modifier.padding(bottom = if (isLandscape) 4.dp else 8.dp)
             )
 
             Text(
-                text = "Android Workspace",
+                text = if (embeddedInGlassShell) "AGY Remote Local" else "Android Workspace",
                 style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -297,16 +298,16 @@ fun SetupScreen(
             // Step Indicator Badge
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (embeddedInGlassShell) 0.78f else 1f),
                 modifier = Modifier.padding(vertical = if (isLandscape) 2.dp else 4.dp)
             ) {
                 Text(
                     text = when (stage) {
-                        SetupStage.ALPINE_SETUP -> "Step 1 of 4: Micro Linux Environment"
-                        SetupStage.ENGINE_SELECT -> "Step 2 of 4: Choose AI Engine"
-                        SetupStage.AUTH_LOGIN -> "Step 3 of 4: Sign In (${selectedEngine.displayName})"
-                        SetupStage.BATTERY_OPTIMIZATION -> "Step 4 of 4: Background Execution"
-                        SetupStage.COMPLETED -> "Setup Complete"
+                        SetupStage.ALPINE_SETUP -> t("Step 1 of 4: Micro Linux Environment", "Passo 1 de 4: Ambiente Micro Linux")
+                        SetupStage.ENGINE_SELECT -> t("Step 2 of 4: Choose AI Engine", "Passo 2 de 4: Escolher motor de IA")
+                        SetupStage.AUTH_LOGIN -> t("Step 3 of 4: Sign In (${selectedEngine.displayName})", "Passo 3 de 4: Entrar (${selectedEngine.displayName})")
+                        SetupStage.BATTERY_OPTIMIZATION -> t("Step 4 of 4: Background Execution", "Passo 4 de 4: Execução em segundo plano")
+                        SetupStage.COMPLETED -> t("Setup Complete", "Configuração concluída")
                     },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,

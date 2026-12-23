@@ -189,11 +189,10 @@ fun PluginAuthModalSheet(
         PluginAuthPhase.Idle -> ""
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
     ) {
         Column(
             modifier = Modifier

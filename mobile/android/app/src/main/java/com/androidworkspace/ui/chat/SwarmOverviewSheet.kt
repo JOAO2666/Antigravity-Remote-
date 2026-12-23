@@ -220,11 +220,9 @@ fun SwarmOverviewSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismissRequest,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier
     ) {
         Column(
             modifier = Modifier

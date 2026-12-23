@@ -148,7 +148,43 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun updateAppLanguage(code: String) {
         appLanguage = code; store.appLanguage = code
         appSettings.setAppLanguage(code)
-        localizeStatusWords(ctx)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val lm = ctx.getSystemService(android.app.LocaleManager::class.java)
+                lm?.applicationLocales = when (code) {
+                    "system" -> android.os.LocaleList.getEmptyLocaleList()
+                    else -> android.os.LocaleList.forLanguageTags(code)
+                }
+            }
+        }
+        val localeCtx = localizedContext(ctx, code)
+        localizeStatusWords(localeCtx)
+        normalizeLocalDeviceName()
+        refreshLocalState()
+    }
+
+    private fun localizedContext(base: Context, code: String): Context {
+        val locale = when (code) {
+            "pt-BR" -> java.util.Locale("pt", "BR")
+            "en" -> java.util.Locale.US
+            else -> java.util.Locale.getDefault()
+        }
+        val config = android.content.res.Configuration(base.resources.configuration).apply {
+            setLocale(locale)
+        }
+        return base.createConfigurationContext(config)
+    }
+
+    private fun normalizeLocalDeviceName() {
+        val expected = com.androidworkspace.ui.i18n.AppLocalization.tr(
+            ctx,
+            "This Device (Local)",
+            "Este Dispositivo (Local)"
+        )
+        val updated = devices.map { d ->
+            if (d.isLocal && d.name != expected) d.copy(name = expected) else d
+        }
+        if (updated != devices) saveDevices(updated)
     }
     fun updateIndicator(s: IndicatorStyle) { indicatorStyle = s; store.indicator = s }
     fun toggleGrouping() { groupByFolder = !groupByFolder; store.groupByFolder = groupByFolder }
@@ -484,9 +520,11 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     /** Live-status words in the UI language; the Activity calls this again when the app language changes. */
     fun localizeStatusWords(c: android.content.Context) {
         fun t(key: String, en: String) = Texts.get(c, key, en)
+        val acceptEdits = t("accept_edits", "Accept edits") to t("approve_file_edits_in_the_workspace_without_aski", "Approve file edits in the workspace without asking.")
         Mode.known = mapOf(
             "default" to (t("default_", "Default") to t("ask_before_edits_and_commands_per_your_permissio", "Ask before edits and commands, per your permission settings.")),
-            "accept-edits" to (t("accept_edits", "Accept edits") to t("approve_file_edits_in_the_workspace_without_aski", "Approve file edits in the workspace without asking.")),
+            "accept-edits" to acceptEdits,
+            "accept_edits" to acceptEdits,
             "auto" to (t("auto", "Auto") to t("approve_edits_and_safe_commands_ask_before_irrev", "Approve edits and safe commands; ask before irreversible actions.")),
             "plan" to (t("plan", "Plan") to t("plan_carefully_before_executing_a_task", "Plan carefully before executing a task.")),
             "turbo" to (t("turbo", "Turbo") to t("runs_in_agy_s_auto_mode_and_allows_every_request", "Runs in agy's auto mode and allows every request once, without asking.")),
@@ -501,7 +539,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        localizeStatusWords(app)
+        localizeStatusWords(localizedContext(app, appLanguage))
+        normalizeLocalDeviceName()
         localTransport.setListeners(
             onSetupNeeded = { viewModelScope.launch { localSetupRequested = true } },
             onAuthNeeded = { viewModelScope.launch { localAuthRequested = true } },

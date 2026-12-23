@@ -189,12 +189,9 @@ fun ArtifactsSheet(
             ?: artifacts.firstOrNull()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismissRequest,
         sheetState = sheetState,
-        containerColor = BottomSheetDefaults.ContainerColor,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        modifier = modifier
     ) {
         Column(
             modifier = Modifier

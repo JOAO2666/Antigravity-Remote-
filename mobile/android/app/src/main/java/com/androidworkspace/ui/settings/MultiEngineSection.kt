@@ -371,31 +371,33 @@ private fun ActiveEngineSelectorCard(
                 EngineType.OPENCODE to "OpenCode",
                 EngineType.CODEX to "Codex"
             )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                engineOptions.forEachIndexed { index, (engine, label) ->
-                    SegmentedButton(
-                        selected = selectedEngine == engine,
-                        onClick = { onSelectEngine(engine) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = engineOptions.size
-                        ),
-                        icon = {
-                            com.androidworkspace.ui.components.EngineLogo(
-                                engine = engine,
-                                size = 16.dp,
-                                contentDescription = null
-                            )
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+            val selectedIndex = engineOptions.indexOfFirst { it.first == selectedEngine }.coerceAtLeast(0)
+            moe.n4tsu.agyremote.ui.components.LiquidSegmented(
+                count = engineOptions.size,
+                selected = selectedIndex,
+                onSelect = { idx -> onSelectEngine(engineOptions[idx].first) },
+                modifier = Modifier.fillMaxWidth(),
+                height = 44.dp
+            ) { index, isSelected ->
+                val (engine, label) = engineOptions[index]
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                ) {
+                    com.androidworkspace.ui.components.EngineLogo(
+                        engine = engine,
+                        size = 16.dp,
+                        contentDescription = null
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

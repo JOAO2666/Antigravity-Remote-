@@ -103,12 +103,9 @@ fun LicensesSheet(
         )
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        modifier = modifier
     ) {
         Column(
             modifier = Modifier

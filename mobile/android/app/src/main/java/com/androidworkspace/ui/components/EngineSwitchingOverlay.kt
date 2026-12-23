@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -38,20 +39,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import moe.n4tsu.agyremote.R
 import com.androidworkspace.chat.StreamJsonManager
+import com.androidworkspace.ui.i18n.t
 import com.androidworkspace.ui.theme.AgyMotion
 import com.androidworkspace.ui.theme.LocalReducedMotion
+import moe.n4tsu.agyremote.R
+import moe.n4tsu.agyremote.ui.components.glass
+import moe.n4tsu.agyremote.ui.components.glassBorderColor
+import moe.n4tsu.agyremote.ui.theme.AppType
+import moe.n4tsu.agyremote.ui.theme.LocalAppColors
 
 /**
- * Full-screen Material 3 Expressive transition overlay shown while switching
- * between AI engines (Agya, OpenCode, Codex, Copilot), featuring the Aw brand mark.
+ * Full-screen Liquid Glass transition overlay shown while switching
+ * between AI engines (Agya, OpenCode, Codex), featuring the brand mark.
  */
 @Composable
 fun EngineSwitchingOverlay(
     switchState: StreamJsonManager.EngineSwitchState,
     modifier: Modifier = Modifier
 ) {
+    val c = LocalAppColors.current
     val reducedMotion = LocalReducedMotion.current
     val fadeSpec = AgyMotion.effectsDefaultSpec<Float>(reducedMotion)
 
@@ -79,9 +86,8 @@ fun EngineSwitchingOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.56f))
+                .background(Color.Black.copy(alpha = if (c.isDark) 0.56f else 0.34f))
                 .pointerInput(Unit) {
-                    // Consume touch events while engine teardown/switch is in progress
                     awaitPointerEventScope {
                         while (true) {
                             awaitPointerEvent()
@@ -90,84 +96,80 @@ fun EngineSwitchingOverlay(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Surface(
-                shape = RoundedCornerShape(32.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 8.dp,
-                shadowElevation = 12.dp,
+            val cardShape = RoundedCornerShape(32.dp)
+            Column(
                 modifier = Modifier
                     .padding(horizontal = 32.dp)
+                    .clip(cardShape)
+                    .glass(cardShape)
+                    .background(if (c.isDark) c.surfaceContainerHigh.copy(alpha = 0.72f) else c.surface.copy(alpha = 0.86f), cardShape)
+                    .border(0.75.dp, glassBorderColor(), cardShape)
                     .semantics { liveRegion = LiveRegionMode.Polite }
+                    .padding(horizontal = 32.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .graphicsLayer {
+                            if (!reducedMotion) {
+                                scaleX = logoScale
+                                scaleY = logoScale
+                            }
+                        }
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(c.primary.copy(alpha = if (c.isDark) 0.18f else 0.12f))
+                        .border(0.75.dp, c.primary.copy(alpha = 0.28f), RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .size(84.dp)
-                            .graphicsLayer {
-                                if (!reducedMotion) {
-                                    scaleX = logoScale
-                                    scaleY = logoScale
-                                }
-                            }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val target = switchState.targetEngine
-                            if (target != null) {
-                                EngineLogo(engine = target, size = 56.dp, contentDescription = null)
-                            } else {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_agya_logo),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(56.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Text(
-                        text = "Switching Engine",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    switchState.targetEngine?.let { engine ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = engine.displayName,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LoadingMorphIndicator(size = 20.dp, contentDescription = null)
-                        Text(
-                            text = switchState.statusLabel.ifBlank { "Preparing runtime..." },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                    val target = switchState.targetEngine
+                    if (target != null) {
+                        EngineLogo(engine = target, size = 56.dp, contentDescription = null)
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_agya_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(56.dp)
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Text(
+                    text = t("Switching Engine", "Alternando motor"),
+                    style = AppType.sans(20f, FontWeight.SemiBold, c.onSurface)
+                )
+
+                switchState.targetEngine?.let { engine ->
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.onSurface.copy(alpha = if (c.isDark) 0.12f else 0.08f))
+                            .border(0.75.dp, glassBorderColor(), CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = engine.displayName,
+                            style = AppType.sans(13f, FontWeight.SemiBold, c.onSurface)
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LoadingMorphIndicator(size = 20.dp, contentDescription = null)
+                    Text(
+                        text = switchState.statusLabel.ifBlank { t("Preparing runtime...", "Preparando ambiente...") },
+                        style = AppType.sans(14f, color = c.onSurfaceVariant),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
     }
 }
+

@@ -332,8 +332,8 @@ class LiveVoiceCoordinator(
                     engineArgs += listOf("--model", currentModel)
                 }
                 val currentMode = appSettings.executionMode.value
-                if (currentMode.isNotBlank() && !currentMode.equals("default", ignoreCase = true)) {
-                    engineArgs += listOf("--mode", currentMode)
+                AppSettings.toCliModeFlag(currentMode)?.let { cliMode ->
+                    engineArgs += listOf("--mode", cliMode)
                 }
                 engineArgs += "--dangerously-skip-permissions"
                 val convId = liveSessionConvId

@@ -418,7 +418,11 @@ class ConversationManager(private val context: Context) {
                 ).joinToString("\n").trim()
             }
             cleaned = TAG_STRIP_REGEX.replace(cleaned, "")
-            val trimmed = cleaned.trim()
+            val stripped = com.androidworkspace.chat.PromptInstructionFormatter.stripCustomInstructions(cleaned.trim())
+            if (cleaned.contains(com.androidworkspace.chat.PromptInstructionFormatter.CUSTOM_INSTRUCTIONS_MARKER, ignoreCase = true)) {
+                return stripped.trim()
+            }
+            val trimmed = stripped.trim()
             return if (trimmed.isNotEmpty()) trimmed else raw.trim()
         }
 
@@ -519,7 +523,7 @@ class ConversationManager(private val context: Context) {
 
                 if (isSystemInitiatedSubagent) continue
 
-                val dbTitle = meta?.title?.trim().orEmpty()
+                val dbTitle = cleanUserPrompt(meta?.title?.trim().orEmpty())
                 val rawTitle = when {
                     dbTitle.isNotEmpty() -> dbTitle
                     firstPrompt.isNotBlank() -> firstPrompt

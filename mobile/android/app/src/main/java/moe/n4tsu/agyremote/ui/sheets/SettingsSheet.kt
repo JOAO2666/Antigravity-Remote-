@@ -463,7 +463,6 @@ private fun NotificationsPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone
 
 @Composable
 private fun LocalRuntimePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenTool: (String) -> Unit) {
-    val c = LocalAppColors.current
     val ready = remember { vm.isLocalRuntimeReady }
     val engine = vm.appSettings.selectedEngine.value
     val queuedMode by vm.appSettings.queuedMessagesMode.collectAsState()
@@ -474,7 +473,7 @@ private fun LocalRuntimePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenT
     SheetBar(stringResource(R.string.local_runtime), onBack = onBack)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 28.dp).navigationBarsPadding()) {
         Group(listOf(
-            { SheetRow(stringResource(R.string.local_setup), Icons.Outlined.Smartphone, value = if (ready) stringResource(R.string.local_ready) else stringResource(R.string.local_setup_needed), chevron = true, onClick = { onOpenTool("local_setup") }) },
+            { SheetRow(stringResource(R.string.local_setup), Icons.Outlined.Smartphone, value = com.androidworkspace.ui.i18n.t(if (ready) "Ready" else "Setup", if (ready) "Pronto" else "Configurar"), chevron = true, onClick = { onOpenTool("local_setup") }) },
             { SheetRow(stringResource(R.string.tool_engines), Icons.Outlined.Tune, value = engine.displayName, chevron = true, onClick = { onOpenTool("engines") }) },
             { SheetRow(stringResource(R.string.tool_terminal), Icons.Outlined.Terminal, chevron = true, onClick = { onOpenTool("terminal") }) },
             { SheetRow(stringResource(R.string.tool_workspaces), Icons.Outlined.Folder, chevron = true, onClick = { onOpenTool("workspaces") }) },
@@ -483,23 +482,23 @@ private fun LocalRuntimePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenT
         ))
         SectionHeader(stringResource(R.string.chat))
         Group(listOf(
-            { SheetRow("Sandbox Mode") { AppToggle(sandboxMode, { vm.appSettings.setSandboxMode(it) }) } },
-            { SheetRow("Show Thinking") { AppToggle(showThinking, { vm.appSettings.setShowThinking(it) }) } },
-            { SheetRow("Queue While Generating") { AppToggle(queuedMode == "queue", { vm.appSettings.setQueuedMessagesMode(if (it) "queue" else "send-immediately") }) } },
-            { SheetRow("Custom Instructions") { AppToggle(customInstr, { vm.appSettings.setCustomInstructionsEnabled(it) }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Sandbox Mode", "Modo Sandbox")) { AppToggle(sandboxMode, { vm.appSettings.setSandboxMode(it) }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Show Thinking", "Mostrar Raciocínio")) { AppToggle(showThinking, { vm.appSettings.setShowThinking(it) }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Queue While Generating", "Fila Durante Geração")) { AppToggle(queuedMode == "queue", { vm.appSettings.setQueuedMessagesMode(if (it) "queue" else "send-immediately") }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Custom Instructions", "Instruções Personalizadas")) { AppToggle(customInstr, { vm.appSettings.setCustomInstructionsEnabled(it) }) } },
         ), inset = 20.dp)
-        SectionHeader("Maintenance")
+        SectionHeader(com.androidworkspace.ui.i18n.t("Maintenance", "Manutenção"))
         val ctx = LocalContext.current
         Group(listOf(
-            { SheetRow("Battery Optimization", Icons.Outlined.Info, chevron = true, onClick = {
+            { SheetRow(com.androidworkspace.ui.i18n.t("Battery Optimization", "Otimização de Bateria"), Icons.Outlined.Info, chevron = true, onClick = {
                 runCatching {
                     ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
                         addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                     })
                 }
             }) },
-            { SheetRow("Advanced Runtime, Storage & Updates", Icons.Outlined.Tune, chevron = true, onClick = { onOpenTool("full_local_settings") }) },
-            { SheetRow("Session Logs", Icons.Outlined.Description, chevron = true, onClick = { onOpenTool("logs") }) },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Advanced Runtime, Storage & Updates", "Runtime, Armazenamento e Atualizações"), Icons.Outlined.Tune, chevron = true, onClick = { onOpenTool("full_local_settings") }) },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Session Logs", "Logs da Sessão"), Icons.Outlined.Description, chevron = true, onClick = { onOpenTool("logs") }) },
         ))
     }
 }
@@ -515,12 +514,12 @@ private fun VoicePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenVoice: (
         Group(listOf(
             { SheetRow(stringResource(R.string.tool_live_voice), Icons.Outlined.Mic, value = "Gemini Live", chevron = true, onClick = onOpenVoice) },
         ))
-        SectionHeader("Streaming TTS")
+        SectionHeader(com.androidworkspace.ui.i18n.t("Streaming TTS", "Leitura por Voz (TTS)"))
         Group(listOf(
-            { SheetRow("Auto Read-Aloud") { AppToggle(autoRead, { vm.appSettings.setVoiceAutoReadAloud(it) }) } },
-            { SheetRow("Hands-Free Duplex") { AppToggle(duplex, { vm.appSettings.setVoiceHandsFreeDuplex(it) }) } },
-            { SheetRow("Narrate Tool Steps") { AppToggle(narrate, { vm.appSettings.setVoiceNarrateToolSteps(it) }) } },
-            { SheetRow("Speech Rate", value = "%.1fx".format(rate), onClick = {
+            { SheetRow(com.androidworkspace.ui.i18n.t("Auto Read-Aloud", "Ler Respostas Automaticamente")) { AppToggle(autoRead, { vm.appSettings.setVoiceAutoReadAloud(it) }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Hands-Free Duplex", "Voz Contínua (Full-Duplex)")) { AppToggle(duplex, { vm.appSettings.setVoiceHandsFreeDuplex(it) }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Narrate Tool Steps", "Narrar Etapas das Ferramentas")) { AppToggle(narrate, { vm.appSettings.setVoiceNarrateToolSteps(it) }) } },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Speech Rate", "Velocidade da Fala"), value = "%.1fx".format(rate), onClick = {
                 val next = when {
                     rate < 1.0f -> 1.0f
                     rate < 1.25f -> 1.25f
@@ -538,9 +537,9 @@ private fun EcosystemPage(onBack: () -> Unit, onOpenTool: (String) -> Unit) {
     SheetBar(stringResource(R.string.ecosystem), onBack = onBack)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 28.dp).navigationBarsPadding()) {
         Group(listOf(
-            { SheetRow("MCP Servers", Icons.Outlined.Extension, chevron = true, onClick = { onOpenTool("mcp") }) },
-            { SheetRow("Marketplace Plugins", Icons.Outlined.Memory, chevron = true, onClick = { onOpenTool("plugins") }) },
-            { SheetRow("Skills, Rules & Hooks", Icons.Outlined.Description, chevron = true, onClick = { onOpenTool("ecosystem_config") }) },
+            { SheetRow(com.androidworkspace.ui.i18n.t("MCP Servers", "Servidores MCP"), Icons.Outlined.Extension, chevron = true, onClick = { onOpenTool("mcp") }) },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Marketplace Plugins", "Plugins e Marketplaces"), Icons.Outlined.Memory, chevron = true, onClick = { onOpenTool("plugins") }) },
+            { SheetRow(com.androidworkspace.ui.i18n.t("Skills, Rules & Hooks", "Skills, Regras e Hooks"), Icons.Outlined.Description, chevron = true, onClick = { onOpenTool("ecosystem_config") }) },
             { SheetRow(stringResource(R.string.tool_engines), Icons.Outlined.Tune, chevron = true, onClick = { onOpenTool("engines") }) },
         ))
     }

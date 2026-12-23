@@ -216,8 +216,54 @@ fun SheetRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { IconTile(icon, if (titleColor == c.onSurface) c.onSurface else titleColor); Spacer(Modifier.width(12.dp)) }
-        Text(title, style = AppType.sans(17f, color = titleColor), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (value != null) Text(value, style = AppType.sans(17f, color = c.onSurfaceVariant), maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        if (value == null) {
+            Text(
+                title,
+                style = AppType.sans(17f, color = titleColor),
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            androidx.compose.ui.layout.Layout(
+                modifier = Modifier.weight(1f),
+                content = {
+                    Text(
+                        title,
+                        style = AppType.sans(16.5f, color = titleColor),
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        value,
+                        style = AppType.sans(15.5f, color = c.onSurfaceVariant),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                },
+            ) { measurables, constraints ->
+                val gap = 10.dp.roundToPx()
+                val avail = constraints.maxWidth
+                val titleMax = measurables[0].maxIntrinsicWidth(constraints.maxHeight)
+                val valueMax = measurables[1].maxIntrinsicWidth(constraints.maxHeight)
+                val (titleW, valueW) = if (titleMax + gap + valueMax <= avail) {
+                    titleMax to valueMax
+                } else {
+                    val tW = minOf(titleMax, (avail * 0.56f).toInt()).coerceAtLeast(0)
+                    val vW = (avail - tW - gap).coerceAtLeast(0)
+                    tW to vW
+                }
+                val tPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = titleW))
+                val vPlaceable = measurables[1].measure(constraints.copy(minWidth = 0, maxWidth = valueW))
+                val h = maxOf(tPlaceable.height, vPlaceable.height)
+                layout(avail, h) {
+                    tPlaceable.placeRelative(0, (h - tPlaceable.height) / 2)
+                    vPlaceable.placeRelative(avail - vPlaceable.width, (h - vPlaceable.height) / 2)
+                }
+            }
+        }
         trailing?.invoke(this)
         if (chevron) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(start = 4.dp).size(20.dp), tint = c.onSurfaceVariant.copy(alpha = 0.6f))
     }

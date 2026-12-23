@@ -446,7 +446,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         val modesArr = JSONArray(
             listOf(
                 Triple("default", "Default", "Ask before edits and commands."),
-                Triple("accept_edits", "Accept edits", "Approve file edits without asking."),
+                Triple("accept-edits", "Accept edits", "Approve file edits without asking."),
                 Triple("auto", "Auto", "Approve edits and safe commands automatically."),
                 Triple("plan", "Plan", "Plan carefully before executing changes."),
                 Triple("turbo", "Turbo", "Allows every request without asking."),
@@ -483,12 +483,18 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             EngineType.OPENCODE -> openCodeInstallManager.getInstalledVersion() ?: "not-installed"
         }
 
+        val localName = com.androidworkspace.ui.i18n.AppLocalization.tr(
+            appContext,
+            "This Device (Local)",
+            "Este Dispositivo (Local)"
+        )
+
         return JSONObject()
             .put("protocol", 1)
             .put(
                 "computer",
                 JSONObject()
-                    .put("name", "This Device (Local)")
+                    .put("name", localName)
                     .put("model", HARDWARE_MODEL)
                     .put("os", "Android ${Build.VERSION.RELEASE} • ${engine.displayName}")
             )
@@ -559,11 +565,11 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
     private fun currentOptionsJson(): JSONObject {
         val engine = appSettings.selectedEngine.value
         val model = appSettings.modelForEngine(engine).ifBlank { AppSettings.DEFAULT_MODEL }
-        val mode = when (appSettings.executionMode.value.lowercase()) {
+        val mode = when (AppSettings.normalizeExecutionMode(appSettings.executionMode.value)) {
             "plan" -> "plan"
-            "accept_edits", "acceptedits", "accept-edits" -> "accept_edits"
+            "accept-edits" -> "accept-edits"
             "auto" -> "auto"
-            "turbo", "yolo", "bypass" -> "turbo"
+            "turbo" -> "turbo"
             else -> "default"
         }
         return JSONObject()
@@ -582,9 +588,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             "effort" -> appSettings.setReasoningEffort(value)
             "mode" -> {
                 appSettings.setExecutionMode(value)
-                when (value.lowercase()) {
+                when (AppSettings.normalizeExecutionMode(value)) {
                     "turbo" -> appSettings.setPermissionMode("allow")
-                    "auto", "accept_edits", "accept-edits" -> appSettings.setPermissionMode("allow-edits")
+                    "auto", "accept-edits" -> appSettings.setPermissionMode("allow-edits")
                     else -> appSettings.setPermissionMode("ask")
                 }
             }
@@ -894,7 +900,11 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         fun localDevice(context: Context): PairedDevice = PairedDevice(
             ticket = TICKET,
             id = ENDPOINT_ID,
-            name = "This Device (Local)",
+            name = com.androidworkspace.ui.i18n.AppLocalization.tr(
+                context,
+                "This Device (Local)",
+                "Este Dispositivo (Local)"
+            ),
             hardwareModel = HARDWARE_MODEL,
             relayAllowed = false,
             osVersion = "Android ${Build.VERSION.RELEASE}",

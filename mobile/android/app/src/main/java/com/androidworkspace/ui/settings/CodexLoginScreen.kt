@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,6 +121,7 @@ fun CodexLoginScreen(
     onClearAuth: (onResult: (Result<Unit>) -> Unit) -> Unit,
     onApiKeyVerified: () -> Unit,
     onBrowserAuthSuccess: () -> Unit = onApiKeyVerified,
+    embeddedInGlassShell: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -196,41 +199,44 @@ fun CodexLoginScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(if (embeddedInGlassShell) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
+        containerColor = if (embeddedInGlassShell) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
+        contentWindowInsets = if (embeddedInGlassShell) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
         topBar = {
-            TopAppBar(
-                windowInsets = TopAppBarDefaults.windowInsets.union(
-                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                ),
-                title = {
-                    Text(
-                        text = "Codex Sign In",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+            if (!embeddedInGlassShell) {
+                TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    ),
+                    title = {
+                        Text(
+                            text = com.androidworkspace.ui.i18n.t("Codex Sign In", "Entrar no Codex"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh auth status"
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior
-            )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = com.androidworkspace.ui.i18n.t("Back", "Voltar")
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onRefresh) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = com.androidworkspace.ui.i18n.t("Refresh auth status", "Atualizar status de login")
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -239,8 +245,9 @@ fun CodexLoginScreen(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
+                .then(if (embeddedInGlassShell) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)
                 .animateContentSize(animationSpec = AgyMotion.cardMorphIntSize()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

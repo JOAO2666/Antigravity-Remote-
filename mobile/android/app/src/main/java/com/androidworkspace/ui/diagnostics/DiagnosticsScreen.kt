@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -116,7 +118,8 @@ private fun stripAnsiSequences(raw: String): String {
 fun DiagnosticsScreen(
     viewModel: DiagnosticsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
     modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    embeddedInGlassShell: Boolean = false
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -138,50 +141,53 @@ fun DiagnosticsScreen(
     }
 
     Scaffold(
+        containerColor = if (embeddedInGlassShell) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
+        contentWindowInsets = if (embeddedInGlassShell) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
         topBar = {
-            TopAppBar(
-                windowInsets = TopAppBarDefaults.windowInsets.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = t("Back to Settings", "Voltar às Configurações")
+            if (!embeddedInGlassShell) {
+                TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets.union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = t("Back to Settings", "Voltar às Configurações")
+                                )
+                            }
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = t("System Diagnostics", "Diagnóstico do Sistema"),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = t("System, Hardware Compatibility & PTY Layer", "Sistema, compatibilidade e camada PTY"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = t("System Diagnostics", "Diagnóstico do Sistema"),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = t("System, Hardware Compatibility & PTY Layer", "Sistema, compatibilidade e camada PTY"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.refreshDiagnostics() }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = t("Refresh Diagnostics", "Atualizar diagnóstico")
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.refreshDiagnostics() }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = t("Refresh Diagnostics", "Atualizar diagnóstico")
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-            )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -190,8 +196,9 @@ fun DiagnosticsScreen(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
+                .then(if (embeddedInGlassShell) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier)
                 .verticalScroll(scrollState)
-                .padding(16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Hardware & System Compatibility Card
@@ -225,7 +232,7 @@ fun DiagnosticsScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Executing agy --version...",
+                        text = t("Executing agy --version...", "Executando agy --version..."),
                         style = MaterialTheme.typography.titleMedium
                     )
                 } else {
@@ -236,7 +243,7 @@ fun DiagnosticsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Run agy --version",
+                        text = t("Run agy --version", "Executar agy --version"),
                         style = MaterialTheme.typography.titleMedium
                     )
                 }

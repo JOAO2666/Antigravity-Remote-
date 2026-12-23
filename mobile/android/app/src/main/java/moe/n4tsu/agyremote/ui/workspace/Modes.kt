@@ -63,12 +63,13 @@ fun modeIcon(id: String): ImageVector = when (id.lowercase()) {
 @Composable
 fun defaultModes(): List<Mode> {
     val ctx = LocalContext.current
+    fun label(id: String, fallbackRes: Int): String = Mode.known[id]?.first ?: ctx.getString(fallbackRes)
     return listOf(
-        Mode("default", ctx.getString(R.string.mode_default), null),
-        Mode("accept_edits", ctx.getString(R.string.mode_accept_edits), null),
-        Mode("auto", ctx.getString(R.string.mode_auto), null),
-        Mode("plan", ctx.getString(R.string.mode_plan), null),
-        Mode("turbo", ctx.getString(R.string.mode_turbo), null),
+        Mode("default", label("default", R.string.mode_default), Mode.known["default"]?.second),
+        Mode("accept-edits", label("accept-edits", R.string.mode_accept_edits), Mode.known["accept-edits"]?.second),
+        Mode("auto", label("auto", R.string.mode_auto), Mode.known["auto"]?.second),
+        Mode("plan", label("plan", R.string.mode_plan), Mode.known["plan"]?.second),
+        Mode("turbo", label("turbo", R.string.mode_turbo), Mode.known["turbo"]?.second),
     )
 }
 

@@ -11,8 +11,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,27 +25,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.androidworkspace.model.SwarmSession
 import com.androidworkspace.model.SwarmWorkerState
+import com.androidworkspace.ui.i18n.t
 import com.androidworkspace.ui.theme.LocalReducedMotion
+import moe.n4tsu.agyremote.ui.components.glass
+import moe.n4tsu.agyremote.ui.components.glassBorderColor
+import moe.n4tsu.agyremote.ui.components.plainClickable
+import moe.n4tsu.agyremote.ui.theme.AppType
+import moe.n4tsu.agyremote.ui.theme.LocalAppColors
 
 /**
- * Floating status pill indicating active background swarm / multi-agent tasks,
+ * Floating Liquid Glass status pill indicating active background swarm / multi-agent tasks,
  * featuring live radar pulsing and direct one-tap opening to the Swarm Board sheet.
  */
 @Composable
@@ -54,6 +58,7 @@ fun SwarmActivityPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = LocalAppColors.current
     val hasSwarmContent = swarmSession.isActive ||
         swarmSession.activeWorkerCount > 0 ||
         swarmSession.workers.isNotEmpty() ||
@@ -75,105 +80,99 @@ fun SwarmActivityPill(
         val boardCount = swarmSession.board.size
 
         val baseLabel = when {
-            activeCount > 0 -> if (activeCount == 1) "Swarm: 1 agent active" else "Swarm: $activeCount agents active"
-            waitingCount > 0 -> if (waitingCount == 1) "Swarm: 1 agent waiting" else "Swarm: $waitingCount agents waiting"
-            failedCount > 0 && completedCount == 0 -> if (failedCount == 1) "Swarm: 1 agent failed" else "Swarm: $failedCount agents failed"
+            activeCount > 0 -> if (activeCount == 1) t("Swarm: 1 agent active", "Enxame: 1 agente ativo") else t("Swarm: $activeCount agents active", "Enxame: $activeCount agentes ativos")
+            waitingCount > 0 -> if (waitingCount == 1) t("Swarm: 1 agent waiting", "Enxame: 1 agente aguardando") else t("Swarm: $waitingCount agents waiting", "Enxame: $waitingCount agentes aguardando")
+            failedCount > 0 && completedCount == 0 -> if (failedCount == 1) t("Swarm: 1 agent failed", "Enxame: 1 agente falhou") else t("Swarm: $failedCount agents failed", "Enxame: $failedCount agentes falharam")
             completedCount > 0 -> {
-                if (failedCount > 0) "Swarm: $completedCount done, $failedCount failed"
-                else if (completedCount == 1) "Swarm: 1 agent finished"
-                else "Swarm: $completedCount agents finished"
+                if (failedCount > 0) t("Swarm: $completedCount done, $failedCount failed", "Enxame: $completedCount ok, $failedCount erro")
+                else if (completedCount == 1) t("Swarm: 1 agent finished", "Enxame: 1 agente concluído")
+                else t("Swarm: $completedCount agents finished", "Enxame: $completedCount agentes concluídos")
             }
-            stoppedCount > 0 -> if (stoppedCount == 1) "Swarm: 1 agent stopped" else "Swarm: $stoppedCount agents stopped"
-            boardCount > 0 -> if (boardCount == 1) "Swarm Board: 1 post" else "Swarm Board: $boardCount posts"
-            else -> "Swarm ready"
+            stoppedCount > 0 -> if (stoppedCount == 1) t("Swarm: 1 agent stopped", "Enxame: 1 agente parado") else t("Swarm: $stoppedCount agents stopped", "Enxame: $stoppedCount agentes parados")
+            boardCount > 0 -> if (boardCount == 1) t("Swarm Board: 1 post", "Quadro: 1 postagem") else t("Swarm Board: $boardCount posts", "Quadro: $boardCount postagens")
+            else -> t("Swarm ready", "Enxame pronto")
         }
 
         val fullLabel = if (boardCount > 0 && swarmSession.workers.isNotEmpty()) {
-            "$baseLabel • $boardCount board"
+            "$baseLabel • $boardCount"
         } else {
             baseLabel
         }
 
         val dotColor = when {
-            activeCount > 0 -> MaterialTheme.colorScheme.secondary
-            failedCount > 0 -> MaterialTheme.colorScheme.error
-            waitingCount > 0 -> MaterialTheme.colorScheme.tertiary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            activeCount > 0 -> c.connectedGreen
+            failedCount > 0 -> c.errorRed
+            waitingCount > 0 -> c.warningAmber
+            else -> c.onSurfaceMuted
         }
+        val pillShape = RoundedCornerShape(20.dp)
+        val borderTint = if (failedCount > 0 && activeCount == 0) c.errorRed.copy(alpha = 0.45f) else glassBorderColor()
 
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 3.dp,
-            border = BorderStroke(
-                1.dp,
-                if (failedCount > 0 && activeCount == 0) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            ),
+        val openSwarmDesc = "$fullLabel. ${t("Open team roster and shared board.", "Abrir equipe e quadro compartilhado.")}"
+
+        Row(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .defaultMinSize(minHeight = 36.dp)
+                .clip(pillShape)
+                .glass(pillShape)
+                .background(if (c.isDark) c.surfaceContainerHigh.copy(alpha = 0.50f) else c.surface.copy(alpha = 0.72f), pillShape)
+                .border(0.75.dp, borderTint, pillShape)
+                .plainClickable(onClick = onClick)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "$fullLabel. Open team roster and shared board."
+                    contentDescription = openSwarmDesc
                 }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (activeCount > 0 && !LocalReducedMotion.current) {
-                    // Pulsing radar dot only while agents are actively working
-                    val infiniteTransition = rememberInfiniteTransition(label = "swarm_pill_pulse")
-                    val pulseAlpha by infiniteTransition.animateFloat(
-                        initialValue = 0.35f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(800, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "pulse_alpha"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .graphicsLayer { alpha = pulseAlpha }
-                            .background(dotColor, CircleShape)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(dotColor, CircleShape)
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.Default.Groups,
-                    contentDescription = null,
-                    tint = if (failedCount > 0 && activeCount == 0) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp)
+            if (activeCount > 0 && !LocalReducedMotion.current) {
+                val infiniteTransition = rememberInfiniteTransition(label = "swarm_pill_pulse")
+                val pulseAlpha by infiniteTransition.animateFloat(
+                    initialValue = 0.35f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(800, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "pulse_alpha"
                 )
-
-                Text(
-                    text = fullLabel,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .graphicsLayer { alpha = pulseAlpha }
+                        .background(dotColor, CircleShape)
                 )
-
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, CircleShape)
                 )
             }
+
+            Icon(
+                imageVector = Icons.Default.Groups,
+                contentDescription = null,
+                tint = if (failedCount > 0 && activeCount == 0) c.errorRed else c.primary,
+                modifier = Modifier.size(15.dp)
+            )
+
+            Text(
+                text = fullLabel,
+                style = AppType.sans(12f, FontWeight.SemiBold, c.onSurface),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = c.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
         }
     }
 }
+

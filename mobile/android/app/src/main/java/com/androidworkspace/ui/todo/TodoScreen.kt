@@ -177,7 +177,8 @@ fun TodoScreen(
     todoViewModel: TodoViewModel,
     isDrawerOpen: Boolean = false,
     onOpenDrawer: () -> Unit = {},
-    onExecuteWithAi: (TodoItem) -> Unit = {}
+    onExecuteWithAi: (TodoItem) -> Unit = {},
+    embeddedInGlassShell: Boolean = false
 ) {
     val todos by todoViewModel.filteredTodos.collectAsState()
     val stats by todoViewModel.stats.collectAsState()
@@ -188,6 +189,7 @@ fun TodoScreen(
     val activeWorkspace by todoViewModel.activeWorkspace.collectAsState()
     val showAllWorkspaces by todoViewModel.showAllWorkspaces.collectAsState()
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -305,10 +307,10 @@ fun TodoScreen(
     }
 
     Scaffold(
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(
+        contentWindowInsets = if (embeddedInGlassShell) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets.union(
             WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
         ),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (embeddedInGlassShell) Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             AnimatedContent(
@@ -319,326 +321,400 @@ fun TodoScreen(
                 label = "todo_topbar"
             ) { selectionActive ->
                 if (selectionActive) {
-                val selectedItems = todos.filter { it.id in selectedIds }
-                val allDone = selectedItems.isNotEmpty() && selectedItems.all { it.isDone }
-                val allPinned = selectedItems.isNotEmpty() && selectedItems.all { it.isPinned }
-                TopAppBar(
-                    navigationIcon = {
-                        IconButton(onClick = { selectedIds = emptySet() }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = t("Clear selection", "Limpar seleção")
-                            )
-                        }
-                    },
-                    title = {
-                        Text(
-                            text = "$lastSelectedCount selected",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
+                    val selectedItems = todos.filter { it.id in selectedIds }
+                    val allDone = selectedItems.isNotEmpty() && selectedItems.all { it.isDone }
+                    val allPinned = selectedItems.isNotEmpty() && selectedItems.all { it.isPinned }
+                    if (embeddedInGlassShell) {
+                        moe.n4tsu.agyremote.ui.components.GlassTopBar(
+                            title = t("$lastSelectedCount selected", "$lastSelectedCount selecionadas"),
+                            onBack = { selectedIds = emptySet() },
+                            backIcon = Icons.Default.Close,
+                            backDescription = t("Clear selection", "Limpar seleção"),
+                            actions = {
+                                moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                    icon = Icons.Default.DoneAll,
+                                    contentDescription = if (allDone) t("Mark incomplete", "Marcar pendente") else t("Mark complete", "Marcar concluída"),
+                                    onClick = {
+                                        todoViewModel.batchSetDone(selectedIds, !allDone)
+                                        selectedIds = emptySet()
+                                    }
+                                )
+                                moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                    icon = if (allPinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
+                                    contentDescription = if (allPinned) t("Unpin selected", "Desafixar") else t("Pin selected", "Fixar"),
+                                    onClick = {
+                                        todoViewModel.batchSetPinned(selectedIds, !allPinned)
+                                        selectedIds = emptySet()
+                                    }
+                                )
+                                moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                    icon = Icons.Default.DeleteOutline,
+                                    contentDescription = t("Delete selected", "Excluir selecionadas"),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    onClick = {
+                                        val removed = todoViewModel.batchDelete(selectedIds)
+                                        selectedIds = emptySet()
+                                        if (removed.isNotEmpty()) {
+                                            scope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Deleted ${removed.size} task(s)", "${removed.size} tarefa(s) excluída(s)"),
+                                                    actionLabel = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Undo", "Desfazer"),
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    todoViewModel.restoreTodos(removed)
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         )
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            todoViewModel.batchSetDone(selectedIds, !allDone)
-                            selectedIds = emptySet()
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.DoneAll,
-                                contentDescription = if (allDone) "Mark incomplete" else "Mark complete"
-                            )
-                        }
-                        IconButton(onClick = {
-                            todoViewModel.batchSetPinned(selectedIds, !allPinned)
-                            selectedIds = emptySet()
-                        }) {
-                            Icon(
-                                imageVector = if (allPinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
-                                contentDescription = if (allPinned) "Unpin selected" else "Pin selected"
-                            )
-                        }
-                        IconButton(onClick = {
-                            val removed = todoViewModel.batchDelete(selectedIds)
-                            selectedIds = emptySet()
-                            if (removed.isNotEmpty()) {
-                                scope.launch {
-                                    val result = snackbarHostState.showSnackbar(
-                                        message = "Deleted ${removed.size} task(s)",
-                                        actionLabel = "Undo",
-                                        duration = SnackbarDuration.Short
+                    } else {
+                        TopAppBar(
+                            navigationIcon = {
+                                IconButton(onClick = { selectedIds = emptySet() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = t("Clear selection", "Limpar seleção")
                                     )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        todoViewModel.restoreTodos(removed)
-                                    }
                                 }
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = t("Delete selected", "Excluir selecionadas")
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                )
-            } else {
-                TopAppBar(
-                    navigationIcon = {
-                        if (!isDrawerOpen) {
-                            IconButton(onClick = onOpenDrawer) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = t("Open navigation menu", "Abrir menu")
-                                )
-                            }
-                        }
-                    },
-                    title = {
-                        Column {
-                            Text(
-                                text = t("To-Do List", "Tarefas"),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (stats.total > 0) {
+                            },
+                            title = {
                                 Text(
-                                    text = "${stats.active} active · ${stats.completed} done",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = t("$lastSelectedCount selected", "$lastSelectedCount selecionadas"),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                            }
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            showSearchBar = !showSearchBar
-                            if (!showSearchBar) todoViewModel.setSearchQuery("")
-                        }) {
-                            Icon(
-                                imageVector = if (showSearchBar) Icons.Default.Clear else Icons.Default.Search,
-                                contentDescription = t("Search tasks", "Buscar tarefas")
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { showSortMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.Sort,
-                                    contentDescription = t("Sort tasks", "Ordenar tarefas")
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                TodoSort.entries.forEach { sortOption ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = sortOption.label,
-                                                fontWeight = if (selectedSort == sortOption) {
-                                                    FontWeight.SemiBold
-                                                } else {
-                                                    FontWeight.Normal
-                                                }
-                                            )
-                                        },
-                                        trailingIcon = if (selectedSort == sortOption) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Default.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
-                                        onClick = {
-                                            todoViewModel.setSort(sortOption)
-                                            showSortMenu = false
-                                        }
+                            },
+                            actions = {
+                                IconButton(onClick = {
+                                    todoViewModel.batchSetDone(selectedIds, !allDone)
+                                    selectedIds = emptySet()
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.DoneAll,
+                                        contentDescription = if (allDone) t("Mark incomplete", "Marcar pendente") else t("Mark complete", "Marcar concluída")
                                     )
                                 }
+                                IconButton(onClick = {
+                                    todoViewModel.batchSetPinned(selectedIds, !allPinned)
+                                    selectedIds = emptySet()
+                                }) {
+                                    Icon(
+                                        imageVector = if (allPinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
+                                        contentDescription = if (allPinned) t("Unpin selected", "Desafixar") else t("Pin selected", "Fixar")
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    val removed = todoViewModel.batchDelete(selectedIds)
+                                    selectedIds = emptySet()
+                                    if (removed.isNotEmpty()) {
+                                        scope.launch {
+                                            val result = snackbarHostState.showSnackbar(
+                                                message = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Deleted ${removed.size} task(s)", "${removed.size} tarefa(s) excluída(s)"),
+                                                actionLabel = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Undo", "Desfazer"),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                todoViewModel.restoreTodos(removed)
+                                            }
+                                        }
+                                    }
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = t("Delete selected", "Excluir selecionadas")
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                        )
+                    }
+                } else {
+                    val sortMenuContent: @Composable () -> Unit = {
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false }
+                        ) {
+                            TodoSort.entries.forEach { sortOption ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = sortOption.label,
+                                            fontWeight = if (selectedSort == sortOption) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = if (selectedSort == sortOption) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        todoViewModel.setSort(sortOption)
+                                        showSortMenu = false
+                                    }
+                                )
                             }
                         }
-                        if (stats.completed > 0) {
-                            IconButton(onClick = {
-                                val removed = todoViewModel.clearCompleted()
-                                if (removed.isNotEmpty()) {
-                                    scope.launch {
-                                        val result = snackbarHostState.showSnackbar(
-                                            message = "Cleared ${removed.size} completed task(s)",
-                                            actionLabel = "Undo",
-                                            duration = SnackbarDuration.Short
-                                        )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            todoViewModel.restoreTodos(removed)
+                    }
+                    val moreMenuContent: @Composable () -> Unit = {
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(t("Select tasks", "Selecionar tarefas")) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.DoneAll,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                enabled = todos.isNotEmpty(),
+                                onClick = {
+                                    showMoreMenu = false
+                                    selectedIds = todos.firstOrNull()?.let { setOf(it.id) } ?: emptySet()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(t("Scan Repo TODOs", "Buscar TODOs no código")) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Code,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showRepoScanSheet = true
+                                    isScanningRepo = true
+                                    repoScanError = null
+                                    scannedRepoTodos = emptyList()
+                                    selectedRepoIndices = emptySet()
+                                    repoScanJob?.cancel()
+                                    repoScanJob = scope.launch {
+                                        todoViewModel.scanWorkspaceTodoComments()
+                                            .onSuccess { found ->
+                                                scannedRepoTodos = found
+                                                selectedRepoIndices = found.indices.toSet()
+                                                isScanningRepo = false
+                                            }
+                                            .onFailure { err ->
+                                                repoScanError = err.message ?: com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Failed to scan workspace", "Falha ao escanear projeto")
+                                                isScanningRepo = false
+                                            }
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(t("Export To-Dos (JSON)", "Exportar tarefas (JSON)")) },
+                                leadingIcon = { Icon(Icons.Default.Upload, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    if (todoViewModel.exportMarkdownText().isBlank()) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "No tasks to export", "Nenhuma tarefa para exportar"), duration = SnackbarDuration.Short)
+                                        }
+                                    } else {
+                                        exportJsonLauncher.launch("agya_todos.json")
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(t("Import To-Dos (JSON / MD)", "Importar tarefas (JSON / MD)")) },
+                                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    importTodosLauncher.launch(arrayOf("application/json", "text/markdown", "text/plain", "*/*"))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(t("Copy as Markdown", "Copiar como Markdown")) },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val markdown = todoViewModel.exportMarkdownText()
+                                    if (markdown.isBlank()) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "No tasks to export", "Nenhuma tarefa para exportar"), duration = SnackbarDuration.Short)
+                                        }
+                                    } else {
+                                        clipboardManager.setText(AnnotatedString(markdown))
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Copied tasks as Markdown", "Tarefas copiadas em Markdown"), duration = SnackbarDuration.Short)
                                         }
                                     }
                                 }
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteSweep,
-                                    contentDescription = "Clear completed"
+                            )
+                        }
+                    }
+                    val onClearCompleted: () -> Unit = {
+                        val removed = todoViewModel.clearCompleted()
+                        if (removed.isNotEmpty()) {
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Cleared ${removed.size} completed task(s)", "${removed.size} concluída(s) removida(s)"),
+                                    actionLabel = com.androidworkspace.ui.i18n.AppLocalization.tr(context, "Undo", "Desfazer"),
+                                    duration = SnackbarDuration.Short
                                 )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    todoViewModel.restoreTodos(removed)
+                                }
                             }
                         }
-                        Box {
-                            IconButton(onClick = { showMoreMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = t("More options", "Mais opções")
+                    }
+                    if (embeddedInGlassShell) {
+                        moe.n4tsu.agyremote.ui.components.GlassTopBar(
+                            title = t("To-Do", "Tarefas"),
+                            subtitle = if (stats.total > 0) t("${stats.active} active · ${stats.completed} done", "${stats.active} ativas · ${stats.completed} feitas") else t("Tasks & AI Runner", "Tarefas e Executor IA"),
+                            onBack = onOpenDrawer,
+                            actions = {
+                                moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                    icon = if (showSearchBar) Icons.Default.Clear else Icons.Default.Search,
+                                    contentDescription = t("Search tasks", "Buscar tarefas"),
+                                    onClick = {
+                                        showSearchBar = !showSearchBar
+                                        if (!showSearchBar) todoViewModel.setSearchQuery("")
+                                    }
                                 )
+                                Box {
+                                    moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                        icon = Icons.Default.Sort,
+                                        contentDescription = t("Sort tasks", "Ordenar tarefas"),
+                                        onClick = { showSortMenu = true }
+                                    )
+                                    sortMenuContent()
+                                }
+                                if (stats.completed > 0) {
+                                    moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                        icon = Icons.Default.DeleteSweep,
+                                        contentDescription = t("Clear completed", "Limpar concluídas"),
+                                        onClick = onClearCompleted
+                                    )
+                                }
+                                Box {
+                                    moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                                        icon = Icons.Default.MoreVert,
+                                        contentDescription = t("More options", "Mais opções"),
+                                        onClick = { showMoreMenu = true }
+                                    )
+                                    moreMenuContent()
+                                }
                             }
-                            DropdownMenu(
-                                expanded = showMoreMenu,
-                                onDismissRequest = { showMoreMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Select tasks") },
-                                    leadingIcon = {
+                        )
+                    } else {
+                        TopAppBar(
+                            navigationIcon = {
+                                if (!isDrawerOpen) {
+                                    IconButton(onClick = onOpenDrawer) {
                                         Icon(
-                                            imageVector = Icons.Default.DoneAll,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    enabled = todos.isNotEmpty(),
-                                    onClick = {
-                                        showMoreMenu = false
-                                        selectedIds = todos.firstOrNull()?.let { setOf(it.id) } ?: emptySet()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Scan Repo TODOs") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Code,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        showRepoScanSheet = true
-                                        isScanningRepo = true
-                                        repoScanError = null
-                                        scannedRepoTodos = emptyList()
-                                        selectedRepoIndices = emptySet()
-                                        repoScanJob?.cancel()
-                                        repoScanJob = scope.launch {
-                                            todoViewModel.scanWorkspaceTodoComments()
-                                                .onSuccess { found ->
-                                                    scannedRepoTodos = found
-                                                    selectedRepoIndices = found.indices.toSet()
-                                                    isScanningRepo = false
-                                                }
-                                                .onFailure { err ->
-                                                    repoScanError = err.message ?: "Failed to scan workspace"
-                                                    isScanningRepo = false
-                                                }
-                                        }
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Export To-Dos (JSON)") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Upload,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        if (todoViewModel.exportMarkdownText().isBlank()) {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    message = "No tasks to export",
-                                                    duration = SnackbarDuration.Short
-                                                )
-                                            }
-                                        } else {
-                                            exportJsonLauncher.launch("agya_todos.json")
-                                        }
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Import To-Dos (JSON / MD)") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Download,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        importTodosLauncher.launch(
-                                            arrayOf("application/json", "text/markdown", "text/plain", "*/*")
+                                            imageVector = Icons.Default.Menu,
+                                            contentDescription = t("Open navigation menu", "Abrir menu")
                                         )
                                     }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Copy as Markdown") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = null
+                                }
+                            },
+                            title = {
+                                Column {
+                                    Text(
+                                        text = t("To-Do List", "Tarefas"),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (stats.total > 0) {
+                                        Text(
+                                            text = t("${stats.active} active · ${stats.completed} done", "${stats.active} ativas · ${stats.completed} feitas"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        val markdown = todoViewModel.exportMarkdownText()
-                                        if (markdown.isBlank()) {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    message = "No tasks to export",
-                                                    duration = SnackbarDuration.Short
-                                                )
-                                            }
-                                        } else {
-                                            clipboardManager.setText(AnnotatedString(markdown))
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    message = "Copied tasks as Markdown",
-                                                    duration = SnackbarDuration.Short
-                                                )
-                                            }
-                                        }
                                     }
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
-                )
-            }
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = {
+                                    showSearchBar = !showSearchBar
+                                    if (!showSearchBar) todoViewModel.setSearchQuery("")
+                                }) {
+                                    Icon(
+                                        imageVector = if (showSearchBar) Icons.Default.Clear else Icons.Default.Search,
+                                        contentDescription = t("Search tasks", "Buscar tarefas")
+                                    )
+                                }
+                                Box {
+                                    IconButton(onClick = { showSortMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Sort,
+                                            contentDescription = t("Sort tasks", "Ordenar tarefas")
+                                        )
+                                    }
+                                    sortMenuContent()
+                                }
+                                if (stats.completed > 0) {
+                                    IconButton(onClick = onClearCompleted) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteSweep,
+                                            contentDescription = t("Clear completed", "Limpar concluídas")
+                                        )
+                                    }
+                                }
+                                Box {
+                                    IconButton(onClick = { showMoreMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = t("More options", "Mais opções")
+                                        )
+                                    }
+                                    moreMenuContent()
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background
+                            )
+                        )
+                    }
+                }
             }
         },
         floatingActionButton = {
             val fabReducedMotion = LocalReducedMotion.current
             AnimatedVisibility(
-                visible = !isSelectionMode && showFabOnScroll,
+                visible = !isSelectionMode && showFabOnScroll && todos.isNotEmpty(),
                 enter = if (fabReducedMotion) EnterTransition.None else {
-                    scaleIn(
-                        animationSpec = AgyMotion.spatialDefaultSpec(false)
-                    ) + fadeIn(AgyMotion.effectsFastSpec(false))
+                    scaleIn(animationSpec = AgyMotion.spatialDefaultSpec(false)) + fadeIn(AgyMotion.effectsFastSpec(false))
                 },
                 exit = if (fabReducedMotion) ExitTransition.None else {
                     scaleOut(animationSpec = AgyMotion.effectsFastSpec(false)) + fadeOut(AgyMotion.effectsFastSpec(false))
                 }
             ) {
-                ExtendedFloatingActionButton(
-                    onClick = { showCreateSheet = true },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("New Task") },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                if (embeddedInGlassShell) {
+                    Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+                        moe.n4tsu.agyremote.ui.components.GlassPillButton(
+                            text = t("New Task", "Nova tarefa"),
+                            icon = Icons.Default.Add,
+                            filled = true,
+                            onClick = { showCreateSheet = true },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = { showCreateSheet = true },
+                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                        text = { Text(t("New Task", "Nova tarefa")) },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -646,7 +722,8 @@ fun TodoScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .then(if (embeddedInGlassShell) Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -655,25 +732,22 @@ fun TodoScreen(
             }
 
             item(key = "workspace_scope") {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    SegmentedButton(
-                        selected = !showAllWorkspaces,
-                        onClick = { todoViewModel.setShowAllWorkspaces(false) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text("Current Workspace", maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    SegmentedButton(
-                        selected = showAllWorkspaces,
-                        onClick = { todoViewModel.setShowAllWorkspaces(true) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text("All Workspaces", maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                moe.n4tsu.agyremote.ui.components.LiquidSegmented(
+                    count = 2,
+                    selected = if (showAllWorkspaces) 1 else 0,
+                    onSelect = { idx -> todoViewModel.setShowAllWorkspaces(idx == 1) },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 42.dp
+                ) { idx, isSelected ->
+                    Text(
+                        text = if (idx == 0) t("Current Workspace", "Projeto atual") else t("All Workspaces", "Todos os projetos"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
                 }
             }
 
@@ -1063,8 +1137,8 @@ fun TodoScreen(
 
     if (showRepoScanSheet) {
         val scanSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = {
+        moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+            onDismiss = {
                 repoScanJob?.cancel()
                 repoScanJob = null
                 showRepoScanSheet = false
@@ -1928,8 +2002,8 @@ private fun TodoEditorBottomSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = {
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = {
             if (hasUnsavedChanges) {
                 showUnsavedDialog = true
             } else {
@@ -1951,7 +2025,7 @@ private fun TodoEditorBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (initial == null) "New Task" else "Edit Task",
+                text = if (initial == null) t("New Task", "Nova Tarefa") else t("Edit Task", "Editar Tarefa"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1959,7 +2033,7 @@ private fun TodoEditorBottomSheet(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Task title") },
+                label = { Text(t("Task title", "Título da tarefa")) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1968,7 +2042,7 @@ private fun TodoEditorBottomSheet(
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes (optional)") },
+                label = { Text(t("Notes (optional)", "Notas (opcional)")) },
                 minLines = 2,
                 maxLines = 4,
                 shape = RoundedCornerShape(14.dp),
@@ -1976,23 +2050,26 @@ private fun TodoEditorBottomSheet(
             )
 
             Text(
-                text = "Priority",
+                text = t("Priority", "Prioridade"),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                TodoPriority.entries.forEachIndexed { index, option ->
-                    SegmentedButton(
-                        selected = priority == option,
-                        onClick = { priority = option },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = TodoPriority.entries.size
-                        )
-                    ) {
-                        Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+            val priorities = TodoPriority.entries
+            moe.n4tsu.agyremote.ui.components.LiquidSegmented(
+                count = priorities.size,
+                selected = priorities.indexOf(priority).coerceAtLeast(0),
+                onSelect = { idx -> priority = priorities[idx] },
+                modifier = Modifier.fillMaxWidth(),
+                height = 42.dp
+            ) { idx, isSelected ->
+                Text(
+                    text = priorities[idx].label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Text(

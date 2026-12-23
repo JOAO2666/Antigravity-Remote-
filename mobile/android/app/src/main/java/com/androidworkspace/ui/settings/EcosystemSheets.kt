@@ -134,11 +134,9 @@ fun McpServersSheet(
         settingsViewModel.selectMcpTargetEngine(selectedEngine)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = BottomSheetDefaults.ContainerColor,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -151,41 +149,43 @@ fun McpServersSheet(
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            SheetHeaderRow(
-                icon = Icons.Default.Terminal,
+            moe.n4tsu.agyremote.ui.components.GlassModalHeader(
                 title = t("MCP Servers", "Servidores MCP"),
                 subtitle = t(
                     "${targetEngine.displayName} • Model Context Protocol tools",
                     "${targetEngine.displayName} • Ferramentas Model Context Protocol"
                 ),
-                isBusy = isLoading || actionInProgress,
-                onRefresh = { settingsViewModel.loadMcpServers(targetEngine) },
-                onClose = onDismiss
+                onDone = onDismiss,
+                leading = {
+                    moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = t("Refresh", "Atualizar"),
+                        onClick = { if (!isLoading && !actionInProgress) settingsViewModel.loadMcpServers(targetEngine) }
+                    )
+                }
             )
 
-            SingleChoiceSegmentedButtonRow(
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val engines = com.androidworkspace.service.EngineType.entries
+            val selectedIdx = engines.indexOf(targetEngine).coerceAtLeast(0)
+            moe.n4tsu.agyremote.ui.components.LiquidSegmented(
+                count = engines.size,
+                selected = selectedIdx,
+                onSelect = { idx -> if (!actionInProgress) settingsViewModel.selectMcpTargetEngine(engines[idx]) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp)
-            ) {
-                com.androidworkspace.service.EngineType.entries.forEachIndexed { idx, engine ->
-                    SegmentedButton(
-                        selected = targetEngine == engine,
-                        onClick = { settingsViewModel.selectMcpTargetEngine(engine) },
-                        enabled = !actionInProgress,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = idx,
-                            count = com.androidworkspace.service.EngineType.entries.size
-                        )
-                    ) {
-                        Text(
-                            text = engine.displayName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                    .padding(vertical = 6.dp),
+                height = 42.dp
+            ) { idx, isSelected ->
+                Text(
+                    text = engines[idx].displayName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             if (isLoading || actionInProgress) {
@@ -673,11 +673,9 @@ fun PluginsSheet(
         settingsViewModel.loadPlugins()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = BottomSheetDefaults.ContainerColor,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -690,33 +688,43 @@ fun PluginsSheet(
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            SheetHeaderRow(
-                icon = Icons.Default.Extension,
+            moe.n4tsu.agyremote.ui.components.GlassModalHeader(
                 title = t("Plugins & Marketplaces", "Plugins e Marketplaces"),
                 subtitle = t(
                     "Connect Google Workspace, GitHub & Partner tools",
                     "Conecte Google Workspace, GitHub e parceiros"
                 ),
-                isBusy = isLoading || actionInProgress,
-                onRefresh = { settingsViewModel.loadPlugins() },
-                onClose = onDismiss
+                onDone = onDismiss,
+                leading = {
+                    moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = t("Refresh", "Atualizar"),
+                        onClick = { if (!isLoading && !actionInProgress) settingsViewModel.loadPlugins() }
+                    )
+                }
             )
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val tabs = listOf(
-                    t("Marketplace", "Marketplace"),
-                    t("Installed (${plugins.size})", "Instalados (${plugins.size})")
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val tabs = listOf(
+                t("Marketplace", "Marketplace"),
+                t("Installed (${plugins.size})", "Instalados (${plugins.size})")
+            )
+            moe.n4tsu.agyremote.ui.components.LiquidSegmented(
+                count = tabs.size,
+                selected = selectedTab.coerceIn(0, tabs.size - 1),
+                onSelect = { idx -> selectedTab = idx },
+                modifier = Modifier.fillMaxWidth(),
+                height = 42.dp
+            ) { idx, isSelected ->
+                Text(
+                    text = tabs[idx],
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                tabs.forEachIndexed { idx, label ->
-                    SegmentedButton(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size)
-                    ) {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1318,11 +1326,9 @@ fun EcosystemConfigSheet(
         settingsViewModel.loadEcosystemConfigs()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = BottomSheetDefaults.ContainerColor,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1335,20 +1341,26 @@ fun EcosystemConfigSheet(
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            SheetHeaderRow(
-                icon = Icons.Default.Code,
+            moe.n4tsu.agyremote.ui.components.GlassModalHeader(
                 title = editingItem?.name ?: t("Skills, Rules & Hooks", "Skills, Regras e Hooks"),
                 subtitle = editingItem?.let { "${it.scope} • ${it.category.name} • ${it.compatibilityLabel}" }
                     ?: t(
                         "Skills & AGENTS.md: All Engines • Rules & Hooks: Antigravity",
                         "Skills e AGENTS.md: Todos os Motores • Regras e Hooks: Antigravity"
                     ),
-                isBusy = isLoading,
-                onRefresh = {
-                    listError = null
-                    settingsViewModel.loadEcosystemConfigs()
-                },
-                onClose = onDismiss
+                onDone = onDismiss,
+                leading = {
+                    moe.n4tsu.agyremote.ui.components.GlassHeaderAction(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = t("Refresh", "Atualizar"),
+                        onClick = {
+                            if (!isLoading) {
+                                listError = null
+                                settingsViewModel.loadEcosystemConfigs()
+                            }
+                        }
+                    )
+                }
             )
 
             if (isLoading) {

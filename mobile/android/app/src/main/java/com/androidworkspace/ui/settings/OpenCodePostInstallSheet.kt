@@ -179,9 +179,10 @@ fun OpenCodePostInstallSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!isVerifying) onDismiss() },
-        sheetState = sheetState
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = { if (!isVerifying) onDismiss() },
+        sheetState = sheetState,
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
     ) {
         Column(
             modifier = Modifier

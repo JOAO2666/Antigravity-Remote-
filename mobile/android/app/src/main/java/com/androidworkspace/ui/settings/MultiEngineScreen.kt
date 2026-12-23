@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,6 +83,7 @@ fun MultiEngineScreen(
     onSwitchToChatWithPill: (String) -> Unit = {},
     onStartOpenCodeBrowserSignIn: () -> Unit = {},
     onStartCodexBrowserSignIn: () -> Unit = {},
+    embeddedInGlassShell: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val selectedEngine by settingsViewModel.selectedEngine.collectAsState()
@@ -139,6 +141,7 @@ fun MultiEngineScreen(
             codexInstallState = codexInstallState,
             authPreview = codexAuthPreview,
             codexModel = codexModel,
+            embeddedInGlassShell = embeddedInGlassShell,
             onBack = { showCodexLoginScreen = false },
             onRefresh = { settingsViewModel.refreshOpenCodeStatus() },
             onInstallCodex = { settingsViewModel.installCodex() },
@@ -168,6 +171,7 @@ fun MultiEngineScreen(
             openCodeInstallState = openCodeInstallState,
             authEntries = openCodeAuthEntries,
             openCodeModel = openCodeModel,
+            embeddedInGlassShell = embeddedInGlassShell,
             onBack = { showOpenCodeLoginScreen = false },
             onRefresh = { settingsViewModel.refreshOpenCodeStatus() },
             onInstallOpenCode = { settingsViewModel.installOpenCode() },
@@ -206,59 +210,62 @@ fun MultiEngineScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(if (embeddedInGlassShell) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
+        containerColor = if (embeddedInGlassShell) Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
+        contentWindowInsets = if (embeddedInGlassShell) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
         topBar = {
-            TopAppBar(
-                windowInsets = TopAppBarDefaults.windowInsets.union(
-                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                ),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(
-                                    if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
-                                    else MaterialTheme.colorScheme.primary
-                                ),
-                            contentAlignment = Alignment.Center
+            if (!embeddedInGlassShell) {
+                TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    ),
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_agya_logo),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
+                                        else MaterialTheme.colorScheme.primary
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_agya_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = com.androidworkspace.ui.i18n.t("AI Engines", "Motores IA"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = com.androidworkspace.ui.i18n.t("Install, switch & sign in", "Instalar, alternar e entrar"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = com.androidworkspace.ui.i18n.t("Back to chat", "Voltar ao chat")
                             )
                         }
-                        Column {
-                            Text(
-                                text = "AI Engines",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Install, switch & sign in",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to chat"
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior
-            )
+                    },
+                    scrollBehavior = scrollBehavior
+                )
+            }
         }
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
@@ -266,11 +273,12 @@ fun MultiEngineScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .then(if (embeddedInGlassShell) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.navigationBars) else Modifier)
                 .padding(
                     start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
                     end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
-                    top = innerPadding.calculateTopPadding() + 12.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 20.dp
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 28.dp
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

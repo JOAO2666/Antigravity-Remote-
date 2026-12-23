@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -196,7 +197,15 @@ private fun atQuery(draft: String): String? {
  * while typing, and never while a turn runs or slash commands are listed).
  */
 @Composable
-fun Composer(vm: WorkspaceViewModel, state: ComposerState, onPlus: () -> Unit, modifier: Modifier = Modifier, showModes: Boolean = false) {
+fun Composer(
+    vm: WorkspaceViewModel,
+    state: ComposerState,
+    onPlus: () -> Unit,
+    modifier: Modifier = Modifier,
+    showModes: Boolean = false,
+    onLiveVoice: (() -> Unit)? = null,
+    liveVoiceActive: Boolean = false,
+) {
     val c = LocalAppColors.current
     val context = LocalContext.current
     val readOnly = vm.chatState == ChatState.OPEN_IN_CLI && vm.currentChatId != null
@@ -309,7 +318,7 @@ fun Composer(vm: WorkspaceViewModel, state: ComposerState, onPlus: () -> Unit, m
             }
             Row(
                 Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = if (state.attachments.isEmpty()) 9.dp else 2.dp, bottom = 9.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
                     Modifier.size(34.dp, 38.dp).liquidSquish().semantics { contentDescription = context.getString(R.string.add) }
@@ -335,39 +344,131 @@ fun Composer(vm: WorkspaceViewModel, state: ComposerState, onPlus: () -> Unit, m
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
                 }
+                // Show a compact active Live Voice pill when typing or running with an active voice session.
+                AnimatedVisibility(
+                    liveVoiceActive && (running || canSubmit) && onLiveVoice != null,
+                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                ) {
+                    LiveVoiceCompactButton { onLiveVoice?.invoke() }
+                }
                 // The mic stays while dictating so it can always be stopped.
                 AnimatedVisibility(!running || dictation.listening, enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f)) {
                     MicButton(state, dictation)
                 }
                 SendButton(
-                    running = running, enabled = canSubmit,
+                    running = running,
+                    enabled = canSubmit,
+                    liveVoiceActive = liveVoiceActive,
                     onSend = {
                         dictation.stop()
                         Haptics.light(context)
                         if (vm.send()) { vm.draft = ""; vm.draftAttachments.clear() }
                     },
                     onStop = { vm.stop() },
+                    onLiveVoice = onLiveVoice?.let { cb ->
+                        {
+                            dictation.stop()
+                            Haptics.light(context)
+                            cb()
+                        }
+                    },
                 )
             }
         }
     }
 }
 
+private enum class ComposerPrimaryAction { LIVE_VOICE, SEND, STOP }
+
 @Composable
-private fun SendButton(running: Boolean, enabled: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
-    val c = LocalAppColors.current
-    val fill by androidx.compose.animation.animateColorAsState(
-        when { running -> c.stopButtonFill; enabled -> c.accentFill; else -> c.accentFillMuted }, tween(220), label = "fill",
-    )
-    val desc = stringResource(if (running) R.string.stop else R.string.send)
+private fun LiveVoiceCompactButton(onClick: () -> Unit) {
+    val context = LocalContext.current
+    val desc = stringResource(R.string.tool_live_voice)
     Box(
-        Modifier.size(38.dp).liquidSquish().background(fill, CircleShape).semantics { contentDescription = desc }
-            .plainClickable { if (running) onStop() else if (enabled) onSend() },
+        Modifier
+            .size(34.dp)
+            .liquidSquish()
+            .background(moe.n4tsu.agyremote.ui.theme.Brand.mint.copy(alpha = 0.22f), CircleShape)
+            .border(1.dp, moe.n4tsu.agyremote.ui.theme.Brand.mint.copy(alpha = 0.65f), CircleShape)
+            .semantics { contentDescription = desc }
+            .plainClickable { Haptics.light(context); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(running, transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.7f)) }, label = "send") { r ->
-            if (r) Box(Modifier.size(11.dp).background(c.onSurface, RoundedCornerShape(2.5.dp)))
-            else Icon(Icons.Filled.ArrowUpward, null, Modifier.size(18.dp), tint = if (enabled) c.onAccentFill else c.onSurfaceVariant)
+        Icon(
+            androidx.compose.material.icons.Icons.Rounded.GraphicEq,
+            null,
+            Modifier.size(18.dp),
+            tint = moe.n4tsu.agyremote.ui.theme.Brand.mint,
+        )
+    }
+}
+
+@Composable
+private fun SendButton(
+    running: Boolean,
+    enabled: Boolean,
+    liveVoiceActive: Boolean = false,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onLiveVoice: (() -> Unit)? = null,
+) {
+    val c = LocalAppColors.current
+    val action = when {
+        running -> ComposerPrimaryAction.STOP
+        enabled -> ComposerPrimaryAction.SEND
+        onLiveVoice != null -> ComposerPrimaryAction.LIVE_VOICE
+        else -> ComposerPrimaryAction.SEND
+    }
+    val fill by androidx.compose.animation.animateColorAsState(
+        when {
+            action == ComposerPrimaryAction.STOP -> c.stopButtonFill
+            action == ComposerPrimaryAction.LIVE_VOICE && liveVoiceActive -> moe.n4tsu.agyremote.ui.theme.Brand.mint
+            action == ComposerPrimaryAction.LIVE_VOICE -> c.accentFill
+            enabled -> c.accentFill
+            else -> c.accentFillMuted
+        },
+        tween(220),
+        label = "fill",
+    )
+    val desc = stringResource(
+        when (action) {
+            ComposerPrimaryAction.STOP -> R.string.stop
+            ComposerPrimaryAction.LIVE_VOICE -> R.string.tool_live_voice
+            ComposerPrimaryAction.SEND -> R.string.send
+        }
+    )
+    Box(
+        Modifier.size(38.dp).liquidSquish().background(fill, CircleShape).semantics { contentDescription = desc }
+            .plainClickable {
+                when (action) {
+                    ComposerPrimaryAction.STOP -> onStop()
+                    ComposerPrimaryAction.LIVE_VOICE -> onLiveVoice?.invoke()
+                    ComposerPrimaryAction.SEND -> if (enabled) onSend()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            action,
+            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.7f)) },
+            label = "send",
+        ) { mode ->
+            when (mode) {
+                ComposerPrimaryAction.STOP -> Box(Modifier.size(11.dp).background(c.onSurface, RoundedCornerShape(2.5.dp)))
+                ComposerPrimaryAction.LIVE_VOICE -> Icon(
+                    androidx.compose.material.icons.Icons.Rounded.GraphicEq,
+                    null,
+                    Modifier.size(20.dp),
+                    tint = if (liveVoiceActive) Color(0xFF062620) else c.onAccentFill,
+                )
+                ComposerPrimaryAction.SEND -> Icon(
+                    Icons.Filled.ArrowUpward,
+                    null,
+                    Modifier.size(18.dp),
+                    tint = if (enabled) c.onAccentFill else c.onSurfaceVariant,
+                )
+            }
         }
     }
 }

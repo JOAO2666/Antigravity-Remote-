@@ -197,8 +197,7 @@ class AppSettings(private val context: Context) {
     }
 
     fun setExecutionMode(mode: String) {
-        val normalized = mode.trim().lowercase()
-        if (normalized !in setOf("", "accept-edits", "auto", "plan")) return
+        val normalized = normalizeExecutionMode(mode) ?: return
         val old = _executionMode.value
         prefs.edit().putString(KEY_EXECUTION_MODE, normalized).apply()
         _executionMode.value = normalized
@@ -448,6 +447,24 @@ class AppSettings(private val context: Context) {
         const val DEFAULT_APP_LANGUAGE = "system"
         val DEFAULT_CUSTOM_INSTRUCTIONS: String =
             com.androidworkspace.chat.PromptInstructionFormatter.DEFAULT_STUDENT_RESPONSE_INSTRUCTIONS
+
+        /** Normalizes any execution mode ID/alias to the canonical stored value, or null if invalid. */
+        fun normalizeExecutionMode(mode: String): String? = when (mode.trim().lowercase()) {
+            "", "default" -> ""
+            "accept-edits", "accept_edits", "acceptedits" -> "accept-edits"
+            "auto" -> "auto"
+            "plan" -> "plan"
+            "turbo", "yolo", "bypass" -> "turbo"
+            else -> null
+        }
+
+        /** Maps an execution mode to the CLI `--mode` flag value (or null when omitted). */
+        fun toCliModeFlag(mode: String): String? = when (normalizeExecutionMode(mode)) {
+            "accept-edits" -> "accept-edits"
+            "auto", "turbo" -> "auto"
+            "plan" -> "plan"
+            else -> null
+        }
 
         @Volatile
         private var INSTANCE: AppSettings? = null

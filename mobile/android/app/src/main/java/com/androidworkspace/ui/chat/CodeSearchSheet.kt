@@ -352,11 +352,9 @@ fun CodeSearchSheet(
         isSearching = false
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = modifier
     ) {
         Column(
             modifier = Modifier
@@ -370,36 +368,10 @@ fun CodeSearchSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Search Workspace Code",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Close code search"
-                    )
-                }
-            }
+            moe.n4tsu.agyremote.ui.components.GlassModalHeader(
+                title = com.androidworkspace.ui.i18n.t("Search Code", "Buscar no Código"),
+                onDone = onDismiss
+            )
 
             OutlinedTextField(
                 value = query,

@@ -320,7 +320,7 @@ fun AddSheet(
                     ToolRow(Icons.Outlined.Edit, Color(0xFF8F6BFF), stringResource(R.string.slash_commands_skills), stringResource(R.string.x_commands_from_agy, n)) { page = "commands" }
                     if (onOpenTool != null) {
                         Spacer(Modifier.height(8.dp))
-                        ToolRow(Icons.Outlined.Mic, Color(0xFF1AD1B8), stringResource(R.string.tool_live_voice), "Gemini Live • Full-duplex") { closeSheet(); onOpenTool("voice") }
+                        ToolRow(Icons.Outlined.Mic, Color(0xFF1AD1B8), stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { closeSheet(); onOpenTool("voice") }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Tile(Icons.Outlined.Difference, c.primary, stringResource(R.string.tool_diff), Modifier.weight(1f)) { closeSheet(); onOpenTool("diff") }
@@ -533,7 +533,7 @@ fun ComputerPickerSheet(
                         SheetRow(
                             title = stringResource(R.string.local_setup),
                             icon = Icons.Outlined.Tune,
-                            value = if (localReady) stringResource(R.string.local_ready) else "",
+                            value = if (localReady) com.androidworkspace.ui.i18n.t("Ready", "Pronto") else "",
                             chevron = true,
                             onClick = { onDismiss(); onOpenLocalSetup() },
                         )
@@ -623,6 +623,7 @@ private fun HostRow(vm: WorkspaceViewModel, d: moe.n4tsu.agyremote.state.PairedD
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(d.name, style = AppType.sans(16f, FontWeight.SemiBold, c.onSurface), maxLines = 1)
                 if (d.isDemo) DemoBadge()
+                if (d.isLocal) LocalBadge()
                 Box(Modifier.size(7.dp).background(dot, CircleShape))
             }
             val details = listOf(d.hardwareModel, rt.agentVersion.takeIf { it.isNotEmpty() }?.let { "agy $it" }.orEmpty()).filter { it.isNotEmpty() }

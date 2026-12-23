@@ -147,11 +147,9 @@ fun ChatLoggerSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
         Column(
             modifier = Modifier

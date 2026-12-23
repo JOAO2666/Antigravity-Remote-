@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -473,13 +474,21 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
         }
 
         // Bottom: the composer (with its mode chips on the empty chat).
+        val liveVoiceState by com.androidworkspace.service.voice.LiveVoiceRuntimeBridge.voiceState.collectAsState()
         Column(
             Modifier.align(Alignment.BottomCenter).readableWidth().imePadding().navigationBarsPadding()
                 .onSizeChanged { composerHeight = it.height }
                 .reportEdge(bottom = false) { composerTop = it },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Composer(vm, composer, onPlus = { onSheet(Sheet.ADD) }, showModes = true)
+            Composer(
+                vm = vm,
+                state = composer,
+                onPlus = { onSheet(Sheet.ADD) },
+                showModes = true,
+                onLiveVoice = { onOpenTool("voice") },
+                liveVoiceActive = liveVoiceState.isActive,
+            )
         }
     }
 }
@@ -575,7 +584,6 @@ private fun ChatCapsule(vm: WorkspaceViewModel, onSheet: (Sheet) -> Unit, onOpen
                 item(newChatTitle, Icons.Outlined.EditNote) { startChat() }
                 item(searchTitle, Icons.Outlined.Search) { onSheet(Sheet.SEARCH) }
                 section()
-                item(context.getString(R.string.tool_live_voice), Icons.Outlined.Mic) { onOpenTool("voice") }
                 item(context.getString(R.string.tool_diff), Icons.Outlined.Difference) { onOpenTool("diff") }
                 item(context.getString(R.string.tool_code_search), Icons.Outlined.Code) { onOpenTool("code_search") }
                 item(context.getString(R.string.tool_artifacts), Icons.Outlined.AutoAwesome) { onOpenTool("artifacts") }

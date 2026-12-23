@@ -143,17 +143,12 @@ fun AuthBottomSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
+    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        onDismiss = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
-        sheetGesturesEnabled = !isSubmitting,
-        properties = ModalBottomSheetProperties(
-            securePolicy = SecureFlagPolicy.SecureOn,
-            shouldDismissOnBackPress = !isSubmitting
-        ),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = modifier
+        gesturesEnabled = !isSubmitting,
+        securePolicy = SecureFlagPolicy.SecureOn,
+        shouldDismissOnBackPress = !isSubmitting,
     ) {
         Column(
             modifier = Modifier

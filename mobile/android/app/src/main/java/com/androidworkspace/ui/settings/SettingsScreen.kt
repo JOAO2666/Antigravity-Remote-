@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -137,7 +139,8 @@ fun SettingsScreen(
     openOpenCodeLogin: Boolean = false,
     onOpenCodeLoginHandled: () -> Unit = {},
     onOpenEngineHub: () -> Unit = {},
-    onOpenTerminal: () -> Unit = {}
+    onOpenTerminal: () -> Unit = {},
+    embeddedInGlassShell: Boolean = false
 ) {
     val context = LocalContext.current
     val permissionMode by settingsViewModel.permissionMode.collectAsState()
@@ -222,6 +225,7 @@ fun SettingsScreen(
         BackHandler(enabled = !isDrawerOpen) { showDiagnosticsScreen = false }
         DiagnosticsScreen(
             modifier = modifier,
+            embeddedInGlassShell = embeddedInGlassShell,
             onBack = { showDiagnosticsScreen = false }
         )
         return
@@ -233,6 +237,7 @@ fun SettingsScreen(
             openCodeInstallState = openCodeInstallState,
             authEntries = openCodeAuthEntries,
             openCodeModel = openCodeModel,
+            embeddedInGlassShell = embeddedInGlassShell,
             onBack = { showOpenCodeLoginScreen = false },
             onRefresh = { settingsViewModel.refreshOpenCodeStatus() },
             onInstallOpenCode = { settingsViewModel.installOpenCode() },
@@ -270,47 +275,51 @@ fun SettingsScreen(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(if (embeddedInGlassShell) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
+        containerColor = if (embeddedInGlassShell) Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
+        contentWindowInsets = if (embeddedInGlassShell) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets.union(WindowInsets.displayCutout),
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    if (onOpenDrawer != null) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = t("Open navigation menu", "Abrir menu de navegação")
-                            )
+            if (!embeddedInGlassShell) {
+                TopAppBar(
+                    navigationIcon = {
+                        if (onOpenDrawer != null) {
+                            IconButton(onClick = onOpenDrawer) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = t("Open navigation menu", "Abrir menu de navegação")
+                                )
+                            }
                         }
-                    }
-                },
-                title = {
-                    Text(
-                        text = t("Settings & Configuration", "Configurações"),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                    },
+                    title = {
+                        Text(
+                            text = t("Settings & Configuration", "Configurações"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    windowInsets = TopAppBarDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                    ),
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
-                },
-                windowInsets = TopAppBarDefaults.windowInsets.union(
-                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-                ),
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
                 )
-            )
+            }
         }
     ) { innerPadding ->
         val settingsLayoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (embeddedInGlassShell) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier)
                 .verticalScroll(scrollState)
                 .padding(
                     start = innerPadding.calculateStartPadding(settingsLayoutDir) + 16.dp,
                     end = innerPadding.calculateEndPadding(settingsLayoutDir) + 16.dp,
-                    top = innerPadding.calculateTopPadding() + 16.dp,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
                     bottom = innerPadding.calculateBottomPadding() + 28.dp
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -810,22 +819,27 @@ fun SettingsScreen(
                         Triple(
                             "",
                             t("Default", "Padrão"),
-                            "Standard interactive CLI mode; note Chat uses autonomous headless mode"
+                            t("Standard interactive CLI mode; Chat uses autonomous headless mode", "Modo CLI padrão; o chat usa execução autônoma headless")
                         ),
                         Triple(
                             "accept-edits",
                             t("Accept Edits", "Aceitar edições"),
-                            "Automatically approves file edits in interactive sessions"
+                            t("Automatically approves file edits in interactive sessions", "Aprova automaticamente edições de arquivos em sessões interativas")
                         ),
                         Triple(
                             "auto",
                             t("Auto", "Automático"),
-                            "Runs all tool calls autonomously without pausing"
+                            t("Runs all tool calls autonomously without pausing", "Executa chamadas de ferramentas automaticamente sem pausar")
                         ),
                         Triple(
                             "plan",
-                            t("Plan", "Planejar"),
-                            "Read-only planning mode; proposes changes before editing"
+                            t("Plan", "Plano"),
+                            t("Read-only planning mode; proposes changes before editing", "Modo de planejamento somente leitura; propõe alterações antes de editar")
+                        ),
+                        Triple(
+                            "turbo",
+                            t("Turbo", "Turbo"),
+                            t("Maximum autonomy — skips confirmation prompts (maps to --mode auto in CLI)", "Autonomia máxima — ignora confirmações (usa --mode auto na CLI)")
                         )
                     )
 

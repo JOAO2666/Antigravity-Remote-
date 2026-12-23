@@ -1,9 +1,13 @@
 package moe.n4tsu.agyremote.ui.workspace
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +16,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -27,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.androidworkspace.chat.StreamJsonManager
 import com.androidworkspace.runtime.CodexAuthManager
@@ -44,6 +51,8 @@ import com.androidworkspace.ui.chat.SwarmOverviewSheet
 import com.androidworkspace.ui.components.EngineSwitchingOverlay
 import com.androidworkspace.ui.diagnostics.DiagnosticsScreen
 import com.androidworkspace.ui.diagnostics.DiagnosticsViewModel
+import com.androidworkspace.ui.i18n.AppLocalization
+import com.androidworkspace.ui.i18n.t
 import com.androidworkspace.ui.settings.CodexLoginScreen
 import com.androidworkspace.ui.settings.EcosystemConfigSheet
 import com.androidworkspace.ui.settings.McpServersSheet
@@ -70,6 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.n4tsu.agyremote.R
 import moe.n4tsu.agyremote.state.WorkspaceViewModel
+import moe.n4tsu.agyremote.ui.components.GlassHeaderAction
 import moe.n4tsu.agyremote.ui.components.GlassScreenShell
 
 enum class LocalToolScreen {
@@ -159,6 +169,59 @@ fun LocalToolsOverlay(
     var codexAuthPreview by remember { mutableStateOf<String?>(null) }
     var openCodeAuthEntries by remember { mutableStateOf<List<com.androidworkspace.runtime.OpenCodeAuthEntry>>(emptyList()) }
 
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            chatVm.startLiveVoice()
+        } else {
+            vm.toast(
+                AppLocalization.tr(
+                    context,
+                    "Microphone permission is required for Live Voice",
+                    "Permissão de microfone necessária para Voz ao Vivo",
+                )
+            )
+        }
+    }
+
+    fun launchLiveVoice() {
+        if (liveVoiceState.isActive) {
+            chatVm.expandLiveVoice()
+            return
+        }
+        if (!vm.isLocalRuntimeReady) {
+            vm.toast(
+                AppLocalization.tr(
+                    context,
+                    "Set up Local Runtime to use Live Voice",
+                    "Configure o Ambiente Local para usar Voz ao Vivo",
+                )
+            )
+            onScreenChange(LocalToolScreen.LOCAL_SETUP)
+            return
+        }
+        if (vm.appSettings.selectedEngine.value.isExternalCli) {
+            vm.toast(
+                AppLocalization.tr(
+                    context,
+                    "Live Voice is only available with Antigravity engine",
+                    "Voz ao Vivo está disponível apenas no motor Antigravity",
+                )
+            )
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            chatVm.startLiveVoice()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     fun openUrlInBrowser(url: String) {
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
@@ -185,10 +248,18 @@ fun LocalToolsOverlay(
         }
     }
 
-    // Respond to Live Voice trigger signals from AddSheet / More menu / slash commands.
+    LaunchedEffect(chatVm) {
+        chatVm.voiceUiActions.collect { action ->
+            if (action == ChatViewModel.VoiceUiAction.OPEN_LIVE) {
+                launchLiveVoice()
+            }
+        }
+    }
+
+    // Respond to Live Voice trigger signals from Composer / AddSheet / More menu / slash commands.
     LaunchedEffect(openLiveVoiceSignal) {
         if (openLiveVoiceSignal > 0) {
-            chatVm.requestOpenLiveVoice()
+            launchLiveVoice()
         }
     }
 
@@ -221,7 +292,7 @@ fun LocalToolsOverlay(
             is WidgetRequest.OpenTerminal -> onScreenChange(LocalToolScreen.TERMINAL)
             is WidgetRequest.OpenWorkspaces -> onScreenChange(LocalToolScreen.WORKSPACES)
             is WidgetRequest.OpenSetup -> onScreenChange(LocalToolScreen.LOCAL_SETUP)
-            is WidgetRequest.OpenVoice -> chatVm.requestOpenLiveVoice()
+            is WidgetRequest.OpenVoice -> launchLiveVoice()
             is WidgetRequest.OpenSwarm -> onSheetChange(LocalToolSheet.SWARM)
             is WidgetRequest.SwitchWorkspace -> {
                 vm.enableLocalMode(selectNow = true)
@@ -247,10 +318,12 @@ fun LocalToolsOverlay(
                 title = stringResource(R.string.tool_terminal),
                 subtitle = "Alpine Linux (PRoot)",
                 onBack = { onScreenChange(null) },
+                showHeader = false,
             ) {
                 RawTerminalScreen(
                     viewModel = terminalVm,
                     onBack = { onScreenChange(null) },
+                    embeddedInGlassShell = true,
                     onSaveErrorToTodo = { title, notes ->
                         todoVm.addTodo(
                             title = title,
@@ -258,7 +331,7 @@ fun LocalToolsOverlay(
                             priority = TodoPriority.HIGH,
                             category = TodoCategory.BUGFIX,
                         )
-                        vm.toast("Saved error to To-Do")
+                        vm.toast(AppLocalization.tr(context, "Saved error to To-Do", "Erro salvo nas Tarefas"))
                     },
                 )
             }
@@ -266,9 +339,12 @@ fun LocalToolsOverlay(
                 title = stringResource(R.string.tool_workspaces),
                 subtitle = currentWorkspace.substringAfterLast('/'),
                 onBack = { onScreenChange(null) },
+                showHeader = false,
             ) {
                 WorkspacesScreen(
                     workspacesViewModel = workspacesVm,
+                    onOpenDrawer = { onScreenChange(null) },
+                    embeddedInGlassShell = true,
                     onResumeConversation = { convId ->
                         vm.enableLocalMode(selectNow = true)
                         vm.openChat(convId)
@@ -291,16 +367,20 @@ fun LocalToolsOverlay(
             }
             LocalToolScreen.TODO -> GlassScreenShell(
                 title = stringResource(R.string.tool_todo),
-                subtitle = "Tasks & AI Runner",
+                subtitle = t("Tasks & AI Runner", "Tarefas e Executor IA"),
                 onBack = { onScreenChange(null) },
+                showHeader = false,
             ) {
                 TodoScreen(
                     todoViewModel = todoVm,
                     onOpenDrawer = { onScreenChange(null) },
+                    embeddedInGlassShell = true,
                     onExecuteWithAi = { item ->
                         val prompt = buildString {
-                            append("Task: ").append(item.title)
-                            if (item.notes.isNotBlank()) append("\n\nDetails:\n").append(item.notes)
+                            append(AppLocalization.tr(context, "Task: ", "Tarefa: ")).append(item.title)
+                            if (item.notes.isNotBlank()) {
+                                append(AppLocalization.tr(context, "\n\nDetails:\n", "\n\nDetalhes:\n")).append(item.notes)
+                            }
                         }
                         onScreenChange(null)
                         vm.sendTaskFromTodo(prompt)
@@ -309,11 +389,12 @@ fun LocalToolsOverlay(
             }
             LocalToolScreen.LOCAL_SETUP -> GlassScreenShell(
                 title = stringResource(R.string.local_setup),
-                subtitle = "Micro Linux • Engine • Auth",
+                subtitle = t("Micro Linux • Engine • Auth", "Micro Linux • Motor • Login"),
                 onBack = { onScreenChange(null) },
             ) {
                 LocalRuntimeSetupScreen(
                     viewModel = setupVm,
+                    embeddedInGlassShell = true,
                     onSetupComplete = {
                         vm.appSettings.setSetupCompleted(true)
                         settingsVm.refreshInstallStatus()
@@ -336,6 +417,7 @@ fun LocalToolsOverlay(
             ) {
                 MultiEngineScreen(
                     settingsViewModel = settingsVm,
+                    embeddedInGlassShell = true,
                     onBack = {
                         vm.refreshLocalState()
                         onScreenChange(null)
@@ -359,22 +441,44 @@ fun LocalToolsOverlay(
             }
             LocalToolScreen.DIAGNOSTICS -> GlassScreenShell(
                 title = stringResource(R.string.tool_diagnostics),
-                subtitle = "PRoot • Binaries • Environment",
+                subtitle = t("PRoot • Binaries • Environment", "PRoot • Binários • Ambiente"),
                 onBack = { onScreenChange(null) },
+                actions = {
+                    GlassHeaderAction(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = t("Refresh Diagnostics", "Atualizar diagnóstico"),
+                        onClick = { diagnosticsVm.refreshDiagnostics() },
+                    )
+                },
             ) {
                 DiagnosticsScreen(
                     viewModel = diagnosticsVm,
+                    embeddedInGlassShell = true,
                     onBack = { onScreenChange(null) },
                 )
             }
             LocalToolScreen.CODEX_LOGIN -> GlassScreenShell(
-                title = "Codex Sign In",
+                title = t("Codex Sign In", "Entrar no Codex"),
                 onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+                actions = {
+                    GlassHeaderAction(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = t("Refresh auth status", "Atualizar status de login"),
+                        onClick = {
+                            scope.launch {
+                                codexAuthPreview = withContext(Dispatchers.IO) {
+                                    runCatching { CodexAuthManager(context).getMaskedPreview() }.getOrNull()
+                                }
+                            }
+                        },
+                    )
+                },
             ) {
                 CodexLoginScreen(
                     codexInstallState = codexInstallState,
                     authPreview = codexAuthPreview,
                     codexModel = codexModel,
+                    embeddedInGlassShell = true,
                     onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
                     onRefresh = {
                         scope.launch {
@@ -412,11 +516,12 @@ fun LocalToolsOverlay(
             }
             LocalToolScreen.FULL_LOCAL_SETTINGS -> GlassScreenShell(
                 title = stringResource(R.string.local_runtime),
-                subtitle = "Storage • Updates • Runtime",
+                subtitle = t("Storage • Updates • Runtime", "Armazenamento • Atualizações • Runtime"),
                 onBack = { onScreenChange(null) },
             ) {
                 com.androidworkspace.ui.settings.SettingsScreen(
                     settingsViewModel = settingsVm,
+                    embeddedInGlassShell = true,
                     onOpenAuth = {
                         scope.launch {
                             streamManager.triggerAuthProbe()
@@ -432,13 +537,27 @@ fun LocalToolsOverlay(
                 )
             }
             LocalToolScreen.OPENCODE_LOGIN -> GlassScreenShell(
-                title = "OpenCode Sign In",
+                title = t("OpenCode Sign In", "Entrar no OpenCode"),
                 onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
+                actions = {
+                    GlassHeaderAction(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = t("Refresh auth status", "Atualizar status de login"),
+                        onClick = {
+                            scope.launch {
+                                openCodeAuthEntries = withContext(Dispatchers.IO) {
+                                    runCatching { OpenCodeAuthManager(context).listEntries() }.getOrDefault(emptyList())
+                                }
+                            }
+                        },
+                    )
+                },
             ) {
                 OpenCodeLoginScreen(
                     openCodeInstallState = openCodeInstallState,
                     authEntries = openCodeAuthEntries,
                     openCodeModel = openCodeModel,
+                    embeddedInGlassShell = true,
                     onBack = { onScreenChange(LocalToolScreen.MULTI_ENGINE) },
                     onRefresh = {
                         scope.launch {

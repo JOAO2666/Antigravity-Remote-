@@ -6,6 +6,8 @@ package com.androidworkspace.chat
  */
 object PromptInstructionFormatter {
     const val CUSTOM_INSTRUCTIONS_MARKER = "[Instruções de resposta]"
+    const val USER_MESSAGE_MARKER = "[Mensagem do usuário]"
+    const val USER_MESSAGE_ALT_MARKER = "[User message]"
 
     const val DEFAULT_STUDENT_RESPONSE_INSTRUCTIONS =
         """A partir de agora, você vai atuar como **eu, um aluno**, resolvendo a atividade da foto que vou enviar. Siga rigorosamente estas regras:
@@ -37,6 +39,23 @@ object PromptInstructionFormatter {
 - Use títulos para separar as questões (ex.: **Questão 1**, **Questão 2**).
 - Pode usar listas numeradas ou blocos de cálculo para deixar os passos visíveis."""
 
+    /**
+     * Strips prepended custom response instructions from stored user prompts or DB titles,
+     * returning the actual user message (or empty string if truncated inside the instructions block).
+     */
+    fun stripCustomInstructions(raw: String): String {
+        if (!raw.contains(CUSTOM_INSTRUCTIONS_MARKER, ignoreCase = true)) return raw
+        val ptIdx = raw.lastIndexOf(USER_MESSAGE_MARKER, ignoreCase = true)
+        if (ptIdx >= 0) {
+            return raw.substring(ptIdx + USER_MESSAGE_MARKER.length).trim()
+        }
+        val enIdx = raw.lastIndexOf(USER_MESSAGE_ALT_MARKER, ignoreCase = true)
+        if (enIdx >= 0) {
+            return raw.substring(enIdx + USER_MESSAGE_ALT_MARKER.length).trim()
+        }
+        return ""
+    }
+
     fun applyCustomInstructionsToWirePrompt(
         prompt: String,
         enabled: Boolean,
@@ -48,6 +67,6 @@ object PromptInstructionFormatter {
         if (prompt.isBlank()) return prompt
         if (prompt.trimStart().startsWith("/")) return prompt
         if (prompt.contains(CUSTOM_INSTRUCTIONS_MARKER)) return prompt
-        return "$CUSTOM_INSTRUCTIONS_MARKER\n$cleanInstructions\n\n[Mensagem do usuário]\n$prompt"
+        return "$CUSTOM_INSTRUCTIONS_MARKER\n$cleanInstructions\n\n$USER_MESSAGE_MARKER\n$prompt"
     }
 }

@@ -784,8 +784,8 @@ class StreamJsonManager private constructor(
                 engineArgs.addAll(listOf("--effort", currentEffort))
             }
 
-            if (currentExecutionMode.isNotBlank() && !currentExecutionMode.equals("default", ignoreCase = true)) {
-                engineArgs.addAll(listOf("--mode", currentExecutionMode))
+            AppSettings.toCliModeFlag(currentExecutionMode)?.let { cliMode ->
+                engineArgs.addAll(listOf("--mode", cliMode))
             }
 
             // AUD-006: In headless stream-json mode over standard I/O pipes, the engine cannot receive

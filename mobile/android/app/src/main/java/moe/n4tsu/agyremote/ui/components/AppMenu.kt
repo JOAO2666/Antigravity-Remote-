@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -107,13 +108,20 @@ enum class AppMenuAlign { START, END }
 /** One open menu, as handed to its [AppMenuHost]. */
 internal class MenuRequest(
     val visible: MutableTransitionState<Boolean>,
-    val anchor: Rect,
-    val align: AppMenuAlign,
-    val width: Dp,
-    val entries: List<AppMenuScope.Entry>,
-    val alignChecks: Boolean,
-    val onDismiss: () -> Unit,
-)
+    anchor: Rect,
+    align: AppMenuAlign,
+    width: Dp,
+    entries: List<AppMenuScope.Entry>,
+    alignChecks: Boolean,
+    onDismiss: () -> Unit,
+) {
+    var anchor by mutableStateOf(anchor)
+    var align by mutableStateOf(align)
+    var width by mutableStateOf(width)
+    var entries by mutableStateOf(entries)
+    var alignChecks by mutableStateOf(alignChecks)
+    var onDismiss by mutableStateOf(onDismiss)
+}
 
 /** Holds the menu an [AppMenuHost] is showing. */
 class AppMenuHostState internal constructor() {
@@ -220,20 +228,35 @@ fun AppMenu(
     Box(Modifier.onGloballyPositioned { c -> (c.parentLayoutCoordinates ?: c).let { anchor = it.boundsInRoot() } })
     val latestDismiss by rememberUpdatedState(onDismiss)
     val entries = AppMenuScope().apply(content).entries
+    val req = remember {
+        MenuRequest(visible, anchor, align, width, entries, alignChecks) { latestDismiss() }
+    }
 
     if (host != null) {
-        if (expanded) {
-            val req = MenuRequest(visible, anchor, align, width, entries, alignChecks) { latestDismiss() }
-            SideEffect { host.request = req }
+        SideEffect {
+            req.anchor = anchor
+            req.align = align
+            req.width = width
+            req.entries = entries
+            req.alignChecks = alignChecks
+            req.onDismiss = { latestDismiss() }
+            if (expanded && host.request !== req) {
+                host.request = req
+            }
         }
         return
     }
     if (!visible.currentState && !visible.targetState && visible.isIdle) return
-    val r = MenuRequest(visible, anchor, align, width, entries, alignChecks) { latestDismiss() }
+    req.anchor = anchor
+    req.align = align
+    req.width = width
+    req.entries = entries
+    req.alignChecks = alignChecks
+    req.onDismiss = { latestDismiss() }
     val density = LocalDensity.current
     val position = remember(align, density) { MenuPosition(align, with(density) { 8.dp.roundToPx() }, with(density) { 6.dp.roundToPx() }) }
     Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        MenuPlatter(r, Placement(position.above, position.fromEnd))
+        MenuPlatter(req, Placement(position.above, position.fromEnd))
     }
 }
 
@@ -243,6 +266,10 @@ private fun MenuPlatter(r: MenuRequest, placement: Placement) {
     val scale by t.animateFloat({ if (targetState) spring(0.78f, 520f) else tween(140) }, label = "scale") { if (it) 1f else 0.6f }
     val alpha by t.animateFloat({ if (targetState) tween(160) else tween(140) }, label = "alpha") { if (it) 1f else 0f }
     val c = LocalAppColors.current
+    val scrollState = rememberScrollState()
+    val maxPlatterHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 140.dp)
+        .coerceIn(300.dp, 540.dp)
+    val compactRows = r.entries.size > 10
     // iOS 26 menu: large corners, bright translucent glass, thin light rim, big soft shadow.
     val shape = RoundedCornerShape(26.dp)
     // Bright translucent material over a real blur (iOS): a light tint inside the glass plus a
@@ -257,32 +284,59 @@ private fun MenuPlatter(r: MenuRequest, placement: Placement) {
                 scaleX = scale; scaleY = scale; this.alpha = alpha
                 transformOrigin = TransformOrigin(if (placement.fromEnd) 1f else 0f, if (placement.above) 1f else 0f)
             }
-            .width(r.width).heightIn(max = 560.dp)
+            .width(r.width).heightIn(max = maxPlatterHeight)
             .shadow(40.dp, shape, ambientColor = Color.Black.copy(alpha = 0.16f), spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.16f))
             .menuGlass(shape, tint)
             .background(veil, shape)
             .border(0.75.dp, rim, shape)
             .clip(shape)
-            .verticalScroll(rememberScrollState())
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val fadePx = 24.dp.toPx().coerceAtMost(size.height / 3f)
+                if (scrollState.canScrollBackward) {
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            startY = 0f,
+                            endY = fadePx,
+                        ),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+                if (scrollState.canScrollForward) {
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Black,
+                            1f to Color.Transparent,
+                            startY = size.height - fadePx,
+                            endY = size.height,
+                        ),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+            }
+            .verticalScroll(scrollState)
             .padding(vertical = 8.dp),
     ) {
         r.entries.forEachIndexed { i, e ->
             when (e) {
                 is AppMenuScope.Section -> {
-                    if (i > 0) Box(Modifier.padding(horizontal = 24.dp, vertical = 6.dp).fillMaxWidth().height(0.5.dp).background(hairline))
+                    if (i > 0) Box(Modifier.padding(horizontal = 24.dp, vertical = 5.dp).fillMaxWidth().height(0.5.dp).background(hairline))
                     e.title?.let {
                         Text(it, style = AppType.sans(13f, color = c.onSurfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 28.dp, end = 20.dp, top = 8.dp, bottom = 4.dp))
                     }
                 }
-                is AppMenuScope.Item -> MenuRow(e, r.alignChecks) { r.onDismiss(); e.onClick() }
+                is AppMenuScope.Item -> MenuRow(e, r.alignChecks, compact = compactRows) { r.onDismiss(); e.onClick() }
             }
         }
     }
 }
 
 @Composable
-private fun MenuRow(item: AppMenuScope.Item, alignChecks: Boolean, onClick: () -> Unit) {
+private fun MenuRow(item: AppMenuScope.Item, alignChecks: Boolean, compact: Boolean = false, onClick: () -> Unit) {
     val c = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -292,7 +346,7 @@ private fun MenuRow(item: AppMenuScope.Item, alignChecks: Boolean, onClick: () -
         else -> c.onSurface
     }
     Row(
-        Modifier.fillMaxWidth().height(42.dp)
+        Modifier.fillMaxWidth().height(if (compact) 40.dp else 42.dp)
             .background(if (pressed) c.onSurface.copy(alpha = 0.08f) else Color.Transparent)
             .clickable(interaction, null, enabled = item.enabled, role = Role.Button, onClick = onClick)
             .padding(start = 28.dp, end = 20.dp),
