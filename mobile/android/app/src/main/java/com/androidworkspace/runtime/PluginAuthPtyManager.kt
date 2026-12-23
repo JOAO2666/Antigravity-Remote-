@@ -557,6 +557,8 @@ class PluginAuthPtyManager(context: Context) {
                 }
             }
         )
+
+        launchPreparingWatchdog(scope, generation, entry.id, entry.displayName)
     }
 
     private fun handleGithubOutput(
@@ -577,6 +579,7 @@ class PluginAuthPtyManager(context: Context) {
         if (!url.isNullOrBlank() && deviceCode != null) {
             val current = _phase.value as? PluginAuthPhase.AwaitingBrowser
             if (current == null || current.deviceCode != deviceCode || current.url != url) {
+                preparingWatchdogJob?.cancel()
                 lastSubmittedUrl = url
                 _phase.value = PluginAuthPhase.AwaitingBrowser(
                     pluginId = entry.id,
@@ -1398,16 +1401,7 @@ class PluginAuthPtyManager(context: Context) {
 
     private fun extractLastMeaningfulLine(): String? {
         val raw = synchronized(bufferLock) { outputBuffer.toString() }
-        return cleanAnsi(raw)
-            .lines()
-            .map { it.trim() }
-            .filter {
-                it.isNotBlank() &&
-                    !it.startsWith("proot info", ignoreCase = true) &&
-                    !it.startsWith("proot warning", ignoreCase = true)
-            }
-            .lastOrNull()
-            ?.let { sanitizeForDisplay(it).take(160) }
+        return pickLastMeaningfulErrorLine(cleanAnsi(raw))
     }
 
     private fun updatePreparing(generation: Long, pluginId: String, pluginName: String, label: String) {
@@ -1438,19 +1432,58 @@ class PluginAuthPtyManager(context: Context) {
     private fun ensureWorkspaceCliBinary(tool: String): Result<File> = runCatching {
         val normalized = tool.trim().lowercase(Locale.ROOT)
         val launcherScript = resolveInstalledLauncherScript(normalized)
-        val spec = launcherScript
-            ?.let { runCatching { parseWorkspaceLauncherScript(normalized, it.readText(Charsets.UTF_8)) }.getOrNull() }
-            ?: defaultWorkspaceCliSpec(normalized)
+        val scriptText = launcherScript?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+        val spec = resolveEffectiveWorkspaceCliSpec(normalized, scriptText)
             ?: error("Unsupported Google Workspace plugin CLI: $normalized")
 
         val binDir = File(homeDir, ".gemini/antigravity/plugin_data/$normalized/bin")
         val target = File(binDir, "$normalized-${spec.version}")
         if (target.exists() && target.isFile && target.length() > 1_000_000L && target.canExecute()) {
-            ensureWorkspaceCliSymlinks(normalized, target, launcherScript)
-            return@runCatching target
+            if (isStaticallyLinkedElf64(target)) {
+                cleanupStaleWorkspaceBinaries(binDir, normalized, target.name)
+                ensureWorkspaceCliSymlinks(normalized, target, launcherScript)
+                return@runCatching target
+            }
+            logger.logProcess("PLUGIN_AUTH", "Removing dynamically-linked glibc binary ${target.name}; replacing with static build")
+            runCatching { target.delete() }
         }
 
         binDir.mkdirs()
+        var effectiveSpec = spec
+        var tmpBinary = downloadWorkspaceCliBinary(normalized, effectiveSpec, binDir)
+        try {
+            if (!isStaticallyLinkedElf64(tmpBinary)) {
+                runCatching { tmpBinary.delete() }
+                val fallback = defaultWorkspaceCliSpec(normalized)
+                    ?.takeIf { it.version != effectiveSpec.version }
+                    ?: error("Downloaded $normalized CLI (${effectiveSpec.version}) is not statically linked for Alpine ARM64")
+                logger.logProcess("PLUGIN_AUTH", "Falling back from dynamic $normalized ${effectiveSpec.version} to static ${fallback.version}")
+                effectiveSpec = fallback
+                tmpBinary = downloadWorkspaceCliBinary(normalized, effectiveSpec, binDir)
+                check(isStaticallyLinkedElf64(tmpBinary)) {
+                    "Fallback $normalized CLI (${effectiveSpec.version}) is not statically linked for Alpine ARM64"
+                }
+            }
+            val finalTarget = File(binDir, "$normalized-${effectiveSpec.version}")
+            cleanupStaleWorkspaceBinaries(binDir, normalized, finalTarget.name)
+            if (finalTarget.exists()) finalTarget.delete()
+            check(tmpBinary.renameTo(finalTarget)) { "Failed moving $normalized CLI binary into place" }
+            ensureWorkspaceCliSymlinks(normalized, finalTarget, launcherScript)
+            finalTarget
+        } finally {
+            if (tmpBinary.exists()) runCatching { tmpBinary.delete() }
+        }
+    }
+
+    private fun cleanupStaleWorkspaceBinaries(binDir: File, normalized: String, keepName: String) {
+        binDir.listFiles()?.forEach { old ->
+            if (old.isFile && old.name.startsWith("$normalized-") && old.name != keepName) {
+                runCatching { old.delete() }
+            }
+        }
+    }
+
+    private fun downloadWorkspaceCliBinary(normalized: String, spec: WorkspaceCliSpec, binDir: File): File {
         val tmpBinary = File(binDir, ".$normalized.tmp.${System.currentTimeMillis()}")
         val downloadUrl = "${spec.baseUrl}/linux_arm64/$normalized"
         var conn: HttpURLConnection? = null
@@ -1493,38 +1526,38 @@ class PluginAuthPtyManager(context: Context) {
             tmpBinary.setReadable(true, true)
             tmpBinary.setWritable(true, true)
             tmpBinary.setExecutable(true, true)
-            binDir.listFiles()?.forEach { old ->
-                if (old.isFile && old.name.startsWith("$normalized-") && old.name != target.name) {
-                    runCatching { old.delete() }
-                }
-            }
-            if (target.exists()) target.delete()
-            check(tmpBinary.renameTo(target)) { "Failed moving $normalized CLI binary into place" }
-            ensureWorkspaceCliSymlinks(normalized, target, launcherScript)
-            target
+            return tmpBinary
+        } catch (e: Throwable) {
+            runCatching { tmpBinary.delete() }
+            throw e
         } finally {
             runCatching { conn?.disconnect() }
-            if (tmpBinary.exists()) runCatching { tmpBinary.delete() }
         }
     }
 
     private fun ensureWorkspaceCliSymlinks(tool: String, target: File, launcherScript: File?) {
-        val agyShim = File(homeDir, ".gemini/antigravity/bin/$tool")
-        val agyTarget = launcherScript?.takeIf { it.exists() && it.canExecute() } ?: target
-        runCatching {
-            agyShim.parentFile?.mkdirs()
-            if (Files.isSymbolicLink(agyShim.toPath()) || agyShim.exists()) {
-                Files.deleteIfExists(agyShim.toPath())
+        if (launcherScript != null && launcherScript.exists() && launcherScript.isFile) {
+            runCatching {
+                val original = launcherScript.readText(Charsets.UTF_8)
+                val upgraded = upgradeLauncherScriptVersion(original)
+                if (upgraded != original) {
+                    launcherScript.writeText(upgraded, Charsets.UTF_8)
+                    launcherScript.setExecutable(true, true)
+                }
             }
-            Os.symlink(agyTarget.absolutePath, agyShim.absolutePath)
         }
-        val binShim = File(bootstrapper.binDir, tool)
-        runCatching {
-            binShim.parentFile?.mkdirs()
-            if (Files.isSymbolicLink(binShim.toPath()) || binShim.exists()) {
-                Files.deleteIfExists(binShim.toPath())
+        val targets = listOf(
+            File(homeDir, ".gemini/antigravity/bin/$tool"),
+            File(bootstrapper.binDir, tool)
+        )
+        for (shim in targets) {
+            runCatching {
+                shim.parentFile?.mkdirs()
+                if (Files.isSymbolicLink(shim.toPath()) || shim.exists()) {
+                    Files.deleteIfExists(shim.toPath())
+                }
+                Os.symlink(target.absolutePath, shim.absolutePath)
             }
-            Os.symlink(target.absolutePath, binShim.absolutePath)
         }
     }
 
@@ -1609,13 +1642,15 @@ class PluginAuthPtyManager(context: Context) {
         private const val WORKSPACE_CLI_BASE_PREFIX =
             "https://storage.googleapis.com/antigravity-public/plugin/cli/"
 
+        internal const val MIN_STATIC_WORKSPACE_CLI_VERSION = 1015343799L
+
         internal val WORKSPACE_CLI_DEFAULTS: Map<String, String> = mapOf(
             "gdrive" to "1015343799",
-            "gdocs" to "986250228",
-            "gsheets" to "986250228",
-            "gslides" to "986250228",
-            "gcalendar" to "986250228",
-            "gmail" to "1013145354"
+            "gdocs" to "1015343799",
+            "gsheets" to "1015343799",
+            "gslides" to "1015343799",
+            "gcalendar" to "1015343799",
+            "gmail" to "1015343799"
         )
 
         internal fun isWorkspaceCliPlugin(pluginId: String): Boolean =
@@ -1629,6 +1664,81 @@ class PluginAuthPtyManager(context: Context) {
                 version = version,
                 baseUrl = "$WORKSPACE_CLI_BASE_PREFIX$version"
             )
+        }
+
+        internal fun resolveEffectiveWorkspaceCliSpec(tool: String, scriptText: String?): WorkspaceCliSpec? {
+            val parsed = scriptText?.let { runCatching { parseWorkspaceLauncherScript(tool, it) }.getOrNull() }
+            if (parsed != null && (parsed.version.toLongOrNull() ?: 0L) >= MIN_STATIC_WORKSPACE_CLI_VERSION) {
+                return parsed
+            }
+            return defaultWorkspaceCliSpec(tool)
+        }
+
+        internal fun upgradeLauncherScriptVersion(
+            scriptText: String,
+            minVersion: Long = MIN_STATIC_WORKSPACE_CLI_VERSION
+        ): String {
+            val regex = Regex("""(?m)^CLI_VERSION=([0-9]+)\s*$""")
+            val match = regex.find(scriptText) ?: return scriptText
+            val current = match.groupValues.getOrNull(1)?.toLongOrNull() ?: return scriptText
+            return if (current < minVersion) {
+                regex.replaceFirst(scriptText, "CLI_VERSION=$minVersion")
+            } else {
+                scriptText
+            }
+        }
+
+        /**
+         * Returns true only for little-endian ELF64 files without a PT_INTERP program header
+         * (statically linked binaries that run cleanly inside Alpine musl PRoot without glibc).
+         */
+        internal fun isStaticallyLinkedElf64(file: File): Boolean = runCatching {
+            if (!file.exists() || !file.isFile || file.length() < 64L) return@runCatching false
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val ehdr = ByteArray(64)
+                raf.readFully(ehdr)
+                if (ehdr[0] != 0x7F.toByte() ||
+                    ehdr[1] != 'E'.code.toByte() ||
+                    ehdr[2] != 'L'.code.toByte() ||
+                    ehdr[3] != 'F'.code.toByte() ||
+                    ehdr[4] != 2.toByte() || // ELF64
+                    ehdr[5] != 1.toByte()    // Little-endian
+                ) {
+                    return@use false
+                }
+                val buf = java.nio.ByteBuffer.wrap(ehdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                val ePhoff = buf.getLong(32)
+                val ePhentsize = buf.getShort(54).toInt() and 0xFFFF
+                val ePhnum = buf.getShort(56).toInt() and 0xFFFF
+                if (ePhoff <= 0L || ePhentsize < 56 || ePhnum !in 1..128) return@use false
+                val fileLen = raf.length()
+                for (i in 0 until ePhnum) {
+                    val off = ePhoff + i.toLong() * ePhentsize.toLong()
+                    if (off + 4L > fileLen) return@use false
+                    raf.seek(off)
+                    val pTypeBytes = ByteArray(4)
+                    raf.readFully(pTypeBytes)
+                    val pType = java.nio.ByteBuffer.wrap(pTypeBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+                    if (pType == 3) return@use false // PT_INTERP -> dynamically linked
+                }
+                true
+            }
+        }.getOrDefault(false)
+
+        internal fun pickLastMeaningfulErrorLine(cleanedText: String): String? {
+            val allNonBlank = cleanedText.lines()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            if (allNonBlank.isEmpty()) return null
+            val filtered = allNonBlank.filter { line ->
+                val lower = line.lowercase(Locale.ROOT)
+                !lower.startsWith("proot info") &&
+                    !lower.startsWith("proot warning") &&
+                    !lower.startsWith("fatal error: see ") &&
+                    !lower.contains("libproot.so --help")
+            }
+            return (filtered.lastOrNull() ?: allNonBlank.lastOrNull())
+                ?.let { sanitizeForDisplay(it).take(160) }
         }
 
         internal fun parseWorkspaceLauncherScript(tool: String, scriptText: String): WorkspaceCliSpec? {

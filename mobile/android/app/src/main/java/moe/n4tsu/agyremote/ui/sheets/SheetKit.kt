@@ -156,15 +156,23 @@ fun SheetBar(
     val animatedClose = LocalCloseSheet.current
     @Suppress("NAME_SHADOWING") val onClose = onClose?.let { animatedClose ?: it }
     @Suppress("NAME_SHADOWING") val onDone = onDone?.let { animatedClose ?: it }
-    Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp)) {
+    val hasLeading = onBack != null || onClose != null || onRefresh != null
+    val hasTrailingDone = onDone != null
+    val hasTrailingRefresh = !hasTrailingDone && onRefresh != null && (onBack != null || onClose != null)
+    val hasTrailing = hasTrailingDone || hasTrailingRefresh
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         when {
-            onBack != null -> GlassCircleButton(40.dp, onBack, Modifier.align(Alignment.CenterStart)) {
+            onBack != null -> GlassCircleButton(40.dp, onBack) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(26.dp), tint = c.onSurface)
             }
-            onClose != null -> GlassCircleButton(40.dp, onClose, Modifier.align(Alignment.CenterStart), contentDescription = stringResource(R.string.close)) {
+            onClose != null -> GlassCircleButton(40.dp, onClose, contentDescription = stringResource(R.string.close)) {
                 Icon(Icons.Filled.Close, null, Modifier.size(19.dp), tint = c.onSurface)
             }
-            onRefresh != null -> GlassCircleButton(40.dp, { if (!refreshing) onRefresh() }, Modifier.align(Alignment.CenterStart), contentDescription = stringResource(R.string.retry)) {
+            onRefresh != null -> GlassCircleButton(40.dp, { if (!refreshing) onRefresh() }, contentDescription = stringResource(R.string.retry)) {
                 if (refreshing) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.primary)
                 } else {
@@ -175,23 +183,28 @@ fun SheetBar(
         Text(
             title,
             style = AppType.sans(17f, FontWeight.SemiBold, c.onSurface),
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 92.dp),
+            textAlign = if (hasLeading) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
+            modifier = Modifier.weight(1f).padding(start = if (!hasLeading) 4.dp else 0.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (onDone != null) {
-            moe.n4tsu.agyremote.ui.components.liquid.LiquidButton(onDone, moe.n4tsu.agyremote.ui.components.rememberGlassBackdrop(), Modifier.align(Alignment.CenterEnd),
-                height = 40.dp, surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f)) {
+        when {
+            hasTrailingDone -> moe.n4tsu.agyremote.ui.components.liquid.LiquidButton(
+                onDone!!,
+                moe.n4tsu.agyremote.ui.components.rememberGlassBackdrop(),
+                height = 40.dp,
+                surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f),
+            ) {
                 Text(stringResource(R.string.done), style = AppType.sans(16f, FontWeight.Medium, c.onSurface))
             }
-        } else if (onRefresh != null && (onBack != null || onClose != null)) {
-            GlassCircleButton(40.dp, { if (!refreshing) onRefresh() }, Modifier.align(Alignment.CenterEnd), contentDescription = stringResource(R.string.retry)) {
+            hasTrailingRefresh -> GlassCircleButton(40.dp, { if (!refreshing) onRefresh?.invoke() }, contentDescription = stringResource(R.string.retry)) {
                 if (refreshing) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.primary)
                 } else {
                     Icon(Icons.Filled.Refresh, null, Modifier.size(19.dp), tint = c.onSurface)
                 }
             }
+            hasLeading && !hasTrailing -> Spacer(Modifier.size(40.dp))
         }
     }
 }

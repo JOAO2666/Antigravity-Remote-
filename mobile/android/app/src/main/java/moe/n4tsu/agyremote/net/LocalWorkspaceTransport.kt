@@ -614,6 +614,8 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
     }
 
     private fun effortLabel(id: String): String = when (id.lowercase()) {
+        "default" -> com.androidworkspace.ui.i18n.AppLocalization.tr(appContext, "Default", "Padrão")
+        "minimal" -> "Minimal"
         "low" -> "Low"
         "medium" -> "Medium"
         "high" -> "High"
@@ -625,6 +627,10 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
     private fun buildModelsJson(engine: EngineType): JSONArray {
         val defaultEfforts = JSONArray(
             listOf("low", "medium", "high", "xhigh")
+                .map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) }
+        )
+        val openCodeEfforts = JSONArray(
+            listOf("default", "low", "medium", "high", "xhigh", "max")
                 .map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) }
         )
         val arr = JSONArray()
@@ -654,11 +660,16 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                             JSONObject()
                                 .put("id", m.id)
                                 .put("name", if (m.isFree) "${m.displayName} (Free)" else m.displayName)
-                                .put("efforts", JSONArray())
+                                .put("efforts", JSONArray(openCodeEfforts.toString()))
                         )
                     }
                 } else {
-                    arr.put(JSONObject().put("id", "opencode/default").put("name", "OpenCode Default").put("efforts", JSONArray()))
+                    arr.put(
+                        JSONObject()
+                            .put("id", "opencode/default")
+                            .put("name", "OpenCode Default")
+                            .put("efforts", JSONArray(openCodeEfforts.toString()))
+                    )
                 }
             }
             EngineType.CODEX -> {
@@ -688,7 +699,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         }
         return JSONObject()
             .put("model", model)
-            .put("effort", appSettings.reasoningEffort.value)
+            .put("effort", appSettings.effortForEngine(engine))
             .put("mode", mode)
     }
 
@@ -699,7 +710,10 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 EngineType.OPENCODE -> appSettings.setOpenCodeModel(value)
                 EngineType.CODEX -> appSettings.setCodexModel(value)
             }
-            "effort" -> appSettings.setReasoningEffort(value)
+            "effort" -> when (appSettings.selectedEngine.value) {
+                EngineType.OPENCODE -> appSettings.setOpenCodeEffort(value)
+                else -> appSettings.setReasoningEffort(value)
+            }
             "mode" -> {
                 appSettings.setExecutionMode(value)
                 when (AppSettings.normalizeExecutionMode(value)) {

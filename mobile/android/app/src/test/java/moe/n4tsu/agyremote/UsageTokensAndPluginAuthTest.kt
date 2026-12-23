@@ -178,4 +178,99 @@ class UsageTokensAndPluginAuthTest {
         assertEquals("145K", formatCompactTokens(145600))
         assertEquals("1.5M", formatCompactTokens(1_500_000))
     }
+
+    @Test
+    fun workspaceCliSpecs_upgradeOldGlibcVersionsForAllSixPluginsAndPreserveNewer() {
+        val tools = listOf("gdrive", "gdocs", "gsheets", "gslides", "gcalendar", "gmail")
+        for (tool in tools) {
+            val oldScript = """
+                #!/bin/sh
+                TOOL=$tool
+                CLI_VERSION=986250228
+                BASE_URL=https://storage.googleapis.com/antigravity-public/plugin/cli/${'$'}CLI_VERSION
+            """.trimIndent()
+            val resolved = PluginAuthPtyManager.resolveEffectiveWorkspaceCliSpec(tool, oldScript)
+            assertNotNull("Expected spec for $tool", resolved)
+            assertEquals("1015343799", resolved!!.version)
+            assertEquals(
+                "https://storage.googleapis.com/antigravity-public/plugin/cli/1015343799",
+                resolved.baseUrl
+            )
+
+            val upgraded = PluginAuthPtyManager.upgradeLauncherScriptVersion(oldScript)
+            assertTrue(upgraded.contains("CLI_VERSION=1015343799"))
+            assertFalse(upgraded.contains("CLI_VERSION=986250228"))
+        }
+
+        val gmailOldScript = """
+            #!/bin/sh
+            TOOL=gmail
+            CLI_VERSION=1013145354
+            BASE_URL=https://storage.googleapis.com/antigravity-public/plugin/cli/${'$'}CLI_VERSION
+        """.trimIndent()
+        assertEquals(
+            "1015343799",
+            PluginAuthPtyManager.resolveEffectiveWorkspaceCliSpec("gmail", gmailOldScript)!!.version
+        )
+
+        val newerScript = """
+            #!/bin/sh
+            TOOL=gdocs
+            CLI_VERSION=1099999999
+            BASE_URL=https://storage.googleapis.com/antigravity-public/plugin/cli/${'$'}CLI_VERSION
+        """.trimIndent()
+        assertEquals(
+            "1099999999",
+            PluginAuthPtyManager.resolveEffectiveWorkspaceCliSpec("gdocs", newerScript)!!.version
+        )
+        assertEquals(newerScript, PluginAuthPtyManager.upgradeLauncherScriptVersion(newerScript))
+    }
+
+    @Test
+    fun isStaticallyLinkedElf64_distinguishesStaticDynamicAndNonElf() {
+        fun writeSyntheticElf(path: java.io.File, pType: Int) {
+            val buf = java.nio.ByteBuffer.allocate(120).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            buf.put(0, 0x7F.toByte())
+            buf.put(1, 'E'.code.toByte())
+            buf.put(2, 'L'.code.toByte())
+            buf.put(3, 'F'.code.toByte())
+            buf.put(4, 2.toByte()) // ELF64
+            buf.put(5, 1.toByte()) // Little-endian
+            buf.putLong(32, 64L) // e_phoff
+            buf.putShort(54, 56.toShort()) // e_phentsize
+            buf.putShort(56, 1.toShort()) // e_phnum
+            buf.putInt(64, pType) // p_type at offset 64
+            path.writeBytes(buf.array())
+        }
+
+        val dir = java.nio.file.Files.createTempDirectory("elf_check_test").toFile()
+        try {
+            val staticElf = java.io.File(dir, "static_bin").also { writeSyntheticElf(it, 1) } // PT_LOAD
+            val dynamicElf = java.io.File(dir, "dynamic_bin").also { writeSyntheticElf(it, 3) } // PT_INTERP
+            val nonElf = java.io.File(dir, "script.sh").also { it.writeText("#!/bin/sh\necho hi\n") }
+
+            assertTrue(PluginAuthPtyManager.isStaticallyLinkedElf64(staticElf))
+            assertFalse(PluginAuthPtyManager.isStaticallyLinkedElf64(dynamicElf))
+            assertFalse(PluginAuthPtyManager.isStaticallyLinkedElf64(nonElf))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pickLastMeaningfulErrorLine_skipsProotHelpTrailerAndSurfacesRootCause() {
+        val output = """
+            proot info: v5.1.0
+            proot warning: something minor
+            proot error: '/data/user/0/moe.n4tsu.agyremote/files/home/.gemini/antigravity/plugin_data/gdocs/bin/gdocs-986250228' not found (root = /files/alpine)
+            fatal error: see `libproot.so --help`.
+        """.trimIndent()
+        val picked = PluginAuthPtyManager.pickLastMeaningfulErrorLine(output)
+        assertNotNull(picked)
+        assertTrue(picked!!.startsWith("proot error:"))
+        assertFalse(picked.contains("libproot.so --help"))
+
+        val onlyTrailer = "fatal error: see `libproot.so --help`."
+        assertEquals(onlyTrailer, PluginAuthPtyManager.pickLastMeaningfulErrorLine(onlyTrailer))
+    }
 }

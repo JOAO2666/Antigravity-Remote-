@@ -1212,6 +1212,7 @@ class StreamJsonManager private constructor(
                     EngineType.OPENCODE -> openCodeAdapter.runOneShot(
                         prompt = prompt,
                         model = modelSlug,
+                        effort = appSettings.openCodeEffort.value,
                         workingDir = workingDir.absolutePath
                     ).getOrElse { err ->
                         val errText = err.message?.takeIf { it.isNotBlank() } ?: "OpenCode one-shot prompt failed"
@@ -3270,6 +3271,7 @@ class StreamJsonManager private constructor(
                             prompt = wirePrompt,
                             sessionId = sessionIdAtStart,
                             model = model,
+                            effort = appSettings.openCodeEffort.value,
                             workingDir = workingDir.absolutePath,
                             onSessionId = { sid ->
                                 if (sessionGeneration.get() == generation &&

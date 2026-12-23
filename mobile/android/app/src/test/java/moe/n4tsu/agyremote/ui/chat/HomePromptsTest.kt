@@ -53,4 +53,19 @@ class HomePromptsTest {
             HomePrompts.resolve(-1, "Ana", isPortuguese = true),
         )
     }
+
+    @Test
+    fun shortensFullNamesToFirstAndSecondNameKeepingPortugueseConnectors() {
+        assertEquals("João Emanuel", HomePrompts.formatShortDisplayName("João Emanuel Almeida Ramos"))
+        assertEquals("Maria da Silva", HomePrompts.formatShortDisplayName("Maria da Silva Souza"))
+        assertEquals("Ana", HomePrompts.formatShortDisplayName("Ana"))
+        assertEquals("João Emanuel", HomePrompts.formatShortDisplayName("  João   Emanuel  "))
+        assertEquals(null, HomePrompts.formatShortDisplayName(""))
+        assertEquals(null, HomePrompts.formatShortDisplayName(null))
+
+        val p0 = HomePrompts.resolve(0, "João Emanuel Almeida Ramos", isPortuguese = true)
+        assertEquals("Olá, João Emanuel", p0.greeting)
+        val p1 = HomePrompts.resolve(1, "João Emanuel Almeida Ramos", isPortuguese = true)
+        assertEquals("Como posso ajudar, João Emanuel?", p1.headline)
+    }
 }

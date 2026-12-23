@@ -90,10 +90,24 @@ class OpenCodeStreamAdapter(private val context: Context) {
         private const val TAG = "OpenCodeStreamAdapter"
         private const val ONE_SHOT_TIMEOUT_MS = 60_000L
 
+        internal fun formatModelWithEffort(model: String?, effort: String?): String {
+            val cleanModel = model?.trim().orEmpty()
+            if (cleanModel.isEmpty()) return ""
+            val base = cleanModel.substringBefore('#').trim()
+            if (base.isEmpty()) return ""
+            val cleanEffort = effort?.trim()?.lowercase().orEmpty()
+            return if (cleanEffort.isEmpty() || cleanEffort == "default") {
+                base
+            } else {
+                "$base#$cleanEffort"
+            }
+        }
+
         internal fun buildRunArgs(
             prompt: String,
             sessionId: String? = null,
-            model: String? = null
+            model: String? = null,
+            effort: String? = null
         ): List<String> {
             val args = mutableListOf(
                 "/usr/local/bin/opencode",
@@ -105,9 +119,9 @@ class OpenCodeStreamAdapter(private val context: Context) {
             if (cleanSession.isNotEmpty()) {
                 args.addAll(listOf("--session", cleanSession))
             }
-            val cleanModel = model?.trim().orEmpty()
-            if (cleanModel.isNotEmpty()) {
-                args.addAll(listOf("--model", cleanModel))
+            val effectiveModel = formatModelWithEffort(model, effort)
+            if (effectiveModel.isNotEmpty()) {
+                args.addAll(listOf("--model", effectiveModel))
             }
             args.add("--")
             args.add(prompt)
@@ -414,6 +428,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
         prompt: String,
         sessionId: String?,
         model: String,
+        effort: String? = null,
         workingDir: String
     ): ProcessBuilder {
         val prootBin = ProotRunner.getProotBinary(context)
@@ -428,7 +443,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
         val resolvedWorkDir = File(workingDir).let { dir ->
             if (dir.exists() && dir.isDirectory) dir.absolutePath else "/root"
         }
-        val runArgs = buildRunArgs(prompt = prompt, sessionId = sessionId, model = model)
+        val runArgs = buildRunArgs(prompt = prompt, sessionId = sessionId, model = model, effort = effort)
         val fullCommand = ProotRunner.buildProotArgs(
             context = context,
             alpineDir = alpineManager.alpineDir,
@@ -458,6 +473,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
         prompt: String,
         sessionId: String? = null,
         model: String = "",
+        effort: String? = null,
         workingDir: String,
         onSessionId: (String) -> Unit = {},
         onTextDelta: (String) -> Unit = {},
@@ -479,8 +495,9 @@ class OpenCodeStreamAdapter(private val context: Context) {
             )
         }
 
-        logger.logProcess("OPENCODE_SPAWN", "Starting OpenCode turn (session=${sessionId ?: "<new>"}, model=${model.ifBlank { "<default>" }})")
-        val pb = buildProotProcessBuilder(prompt = prompt, sessionId = sessionId, model = model, workingDir = workingDir)
+        val effectiveModel = formatModelWithEffort(model, effort)
+        logger.logProcess("OPENCODE_SPAWN", "Starting OpenCode turn (session=${sessionId ?: "<new>"}, model=${effectiveModel.ifBlank { "<default>" }})")
+        val pb = buildProotProcessBuilder(prompt = prompt, sessionId = sessionId, model = model, effort = effort, workingDir = workingDir)
 
         val proc = pb.start()
         val turnControl = TurnControl(process = proc)
@@ -644,6 +661,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
     suspend fun runOneShot(
         prompt: String,
         model: String = "",
+        effort: String? = null,
         workingDir: String
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -652,7 +670,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
                 throw IllegalStateException("OpenCode is not installed. Tap the Aw logo in Chat to install it.")
             }
 
-            val pb = buildProotProcessBuilder(prompt = prompt, sessionId = null, model = model, workingDir = workingDir)
+            val pb = buildProotProcessBuilder(prompt = prompt, sessionId = null, model = model, effort = effort, workingDir = workingDir)
 
             withTimeout(ONE_SHOT_TIMEOUT_MS) {
                 val proc = pb.start()

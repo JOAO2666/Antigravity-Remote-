@@ -1653,7 +1653,13 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         Haptics.selection(ctx)
         setModel(m.id)
         if (m.efforts.isEmpty()) setEffort(null)
-        else if (m.efforts.none { it.id == selectedEffortValue }) setEffort(m.efforts.firstOrNull { it.id == "medium" }?.id ?: m.efforts[0].id)
+        else if (m.efforts.none { it.id == selectedEffortValue }) {
+            setEffort(
+                m.efforts.firstOrNull { it.id == "default" }?.id
+                    ?: m.efforts.firstOrNull { it.id == "medium" }?.id
+                    ?: m.efforts[0].id
+            )
+        }
         sendOptions(listOfNotNull("model" to m.id, selectedEffortValue?.let { "effort" to it }))
     }
 

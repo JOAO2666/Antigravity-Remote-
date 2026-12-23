@@ -152,6 +152,14 @@ class AppSettings(private val context: Context) {
     )
     val openCodeModel: StateFlow<String> = _openCodeModel.asStateFlow()
 
+    private val _openCodeEffort = MutableStateFlow(
+        prefs.getString(KEY_OPENCODE_EFFORT, DEFAULT_OPENCODE_EFFORT)
+            ?.trim()?.lowercase()
+            ?.takeIf { it in VALID_OPENCODE_EFFORTS }
+            ?: DEFAULT_OPENCODE_EFFORT
+    )
+    val openCodeEffort: StateFlow<String> = _openCodeEffort.asStateFlow()
+
     private val _codexModel = MutableStateFlow(
         prefs.getString(KEY_CODEX_MODEL, "")?.trim().orEmpty()
     )
@@ -374,6 +382,15 @@ class AppSettings(private val context: Context) {
         ChatLogger.getInstance(context).logSettings("SET_OPENCODE_MODEL", "$old -> $trimmed")
     }
 
+    fun setOpenCodeEffort(effort: String) {
+        val normalized = effort.trim().lowercase().takeIf { it in VALID_OPENCODE_EFFORTS }
+            ?: DEFAULT_OPENCODE_EFFORT
+        val old = _openCodeEffort.value
+        prefs.edit().putString(KEY_OPENCODE_EFFORT, normalized).apply()
+        _openCodeEffort.value = normalized
+        ChatLogger.getInstance(context).logSettings("SET_OPENCODE_EFFORT", "$old -> $normalized")
+    }
+
     fun setCodexModel(model: String) {
         val trimmed = model.trim()
         val old = _codexModel.value
@@ -456,6 +473,11 @@ class AppSettings(private val context: Context) {
         EngineType.CODEX -> _codexModel.value
     }
 
+    fun effortForEngine(engine: EngineType): String = when (engine) {
+        EngineType.OPENCODE -> _openCodeEffort.value
+        else -> _reasoningEffort.value
+    }
+
     companion object {
         private const val PREFS_NAME = "agya_settings"
         private const val KEY_MODEL = "pref_model"
@@ -486,6 +508,7 @@ class AppSettings(private val context: Context) {
         private const val KEY_CODE_PREVIEW_WORD_WRAP = "pref_code_preview_word_wrap"
         private const val KEY_SELECTED_ENGINE = "selected_engine"
         private const val KEY_OPENCODE_MODEL = "opencode_model"
+        private const val KEY_OPENCODE_EFFORT = "opencode_effort"
         private const val KEY_CODEX_MODEL = "codex_model"
         private const val KEY_APP_LANGUAGE = "pref_app_language"
         private const val KEY_CUSTOM_INSTRUCTIONS_ENABLED = "pref_custom_instructions_enabled"
@@ -496,6 +519,8 @@ class AppSettings(private val context: Context) {
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"
+        const val DEFAULT_OPENCODE_EFFORT = "default"
+        val VALID_OPENCODE_EFFORTS = setOf("default", "minimal", "low", "medium", "high", "xhigh", "max")
         const val DEFAULT_PERMISSION_MODE = "auto-approve"
         const val DEFAULT_EXECUTION_MODE = "auto"
         const val DEFAULT_QUEUED_MESSAGES_MODE = "queue"

@@ -11,9 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Inventory2
@@ -46,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -55,7 +50,6 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,8 +67,8 @@ import moe.n4tsu.agyremote.ui.workspace.glyph
 import moe.n4tsu.agyremote.ui.workspace.stackLabel
 
 /**
- * Empty chat (spec 5.1): Gemini-style personalized greeting and inspiring headline, plus up to
- * three recent chats just above the composer. Folder/workspace navigation lives in the menu drawer.
+ * Empty chat (spec 5.1): Gemini-style personalized greeting and inspiring headline.
+ * Folder/workspace navigation and chat history live in the menu drawer.
  */
 @Composable
 fun ZeroStateView(
@@ -86,11 +80,6 @@ fun ZeroStateView(
 ) {
     val c = LocalAppColors.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val folderPath = vm.currentFolderEntry?.path
-    val recent = remember(vm.chats.toList(), folderPath) {
-        val inFolder = vm.chats.filter { it.folder == folderPath }
-        (if (folderPath != null && inFolder.isNotEmpty()) inFolder else vm.chats).take(3)
-    }
     val entered = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entered.animateTo(1f, Motion.spring(0.52f, 0.92f)) }
     val isPt = remember(context, vm.appLanguage) {
@@ -111,7 +100,6 @@ fun ZeroStateView(
     val bottomPad by animateDpAsState(if (keyboardUp) 10.dp else 22.dp, Motion.inputMorph(), label = "zeroBottom")
     val headlineSize by animateFloatAsState(if (keyboardUp) 24f else 30f, Motion.inputMorph(), label = "headlineSize")
     val headlineLineHeight by animateFloatAsState(if (keyboardUp) 30f else 36f, Motion.inputMorph(), label = "headlineLine")
-    val showRecent = recent.isNotEmpty() && !keyboardUp
     AnimatedVisibility(
         draftEmpty, modifier,
         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 40 },
@@ -155,33 +143,7 @@ fun ZeroStateView(
                     ),
                 )
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(if (showRecent) 0.7f else 1.15f))
-            if (showRecent) {
-                Column(
-                    Modifier.padding(start = 6.dp, end = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    recent.forEach { chat ->
-                        val interaction = remember { MutableInteractionSource() }
-                        val down by interaction.collectIsPressedAsState()
-                        val press by animateFloatAsState(if (down) 1f else 0f, tween(140), label = "press")
-                        Row(
-                            Modifier.graphicsLayer {
-                                val e = entered.value
-                                alpha = e * (1f - 0.45f * press)
-                                val s = (0.96f + 0.04f * e) * (1f - 0.015f * press)
-                                scaleX = s; scaleY = s
-                                transformOrigin = TransformOrigin(0f, 1f)
-                                translationY = (1f - e) * 10.dp.toPx()
-                            }.clickable(interaction, null, role = Role.Button) { vm.openChat(chat.id) },
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Icon(Icons.Outlined.History, null, Modifier.size(20.dp), tint = c.onSurface.copy(alpha = 0.86f))
-                            Text(chat.title, style = AppType.sans(16.5f, color = c.onSurface.copy(alpha = 0.92f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1.15f))
         }
     }
 }

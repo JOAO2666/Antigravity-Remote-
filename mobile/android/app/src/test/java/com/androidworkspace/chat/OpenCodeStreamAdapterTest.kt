@@ -42,6 +42,38 @@ class OpenCodeStreamAdapterTest {
     }
 
     @Test
+    fun testFormatModelWithEffortAndBuildRunArgsWithEffort() {
+        assertEquals("opencode/big-pickle", OpenCodeStreamAdapter.formatModelWithEffort("opencode/big-pickle", null))
+        assertEquals("opencode/big-pickle", OpenCodeStreamAdapter.formatModelWithEffort("opencode/big-pickle", "default"))
+        assertEquals("opencode/big-pickle#high", OpenCodeStreamAdapter.formatModelWithEffort("opencode/big-pickle", "high"))
+        assertEquals("opencode/big-pickle#xhigh", OpenCodeStreamAdapter.formatModelWithEffort("opencode/big-pickle#low", "XHIGH"))
+        assertEquals("opencode/big-pickle", OpenCodeStreamAdapter.formatModelWithEffort("opencode/big-pickle#low", "default"))
+        assertEquals("", OpenCodeStreamAdapter.formatModelWithEffort("  ", "high"))
+
+        val withEffort = OpenCodeStreamAdapter.buildRunArgs(
+            prompt = "Analyze architecture",
+            sessionId = null,
+            model = "opencode/big-pickle",
+            effort = "high"
+        )
+        assertEquals(
+            listOf("/usr/local/bin/opencode", "run", "--format", "json", "--auto", "--model", "opencode/big-pickle#high", "--", "Analyze architecture"),
+            withEffort
+        )
+
+        val defaultEffort = OpenCodeStreamAdapter.buildRunArgs(
+            prompt = "Say hi",
+            sessionId = null,
+            model = "opencode/big-pickle#low",
+            effort = "default"
+        )
+        assertEquals(
+            listOf("/usr/local/bin/opencode", "run", "--format", "json", "--auto", "--model", "opencode/big-pickle", "--", "Say hi"),
+            defaultEffort
+        )
+    }
+
+    @Test
     fun testParseOpenCodeEvent_stepStart() {
         val line = """{"type":"step_start","timestamp":1733840000000,"sessionID":"ses_12345","part":{"id":"prt_1","type":"step-start"}}"""
         val event = OpenCodeStreamAdapter.parseOpenCodeEvent(line) as? OpenCodeStreamEvent.StepStart

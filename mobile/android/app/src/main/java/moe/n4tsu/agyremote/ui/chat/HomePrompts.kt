@@ -9,10 +9,25 @@ data class HomePrompt(
 /** Curated rotating home-screen prompts displayed on cold starts and new chats. */
 object HomePrompts {
     const val COUNT = 6
+    private val NAME_CONNECTORS = setOf("da", "de", "do", "dos", "das", "e")
+
+    fun formatShortDisplayName(raw: String?): String? {
+        val parts = raw?.trim()
+            ?.split(Regex("\\s+"))
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        if (parts.isEmpty()) return null
+        if (parts.size <= 2) return parts.joinToString(" ")
+        return if (parts[1].lowercase(java.util.Locale.ROOT) in NAME_CONNECTORS) {
+            parts.take(3).joinToString(" ")
+        } else {
+            parts.take(2).joinToString(" ")
+        }
+    }
 
     fun resolve(index: Int, displayName: String?, isPortuguese: Boolean): HomePrompt {
         val slot = ((index % COUNT) + COUNT) % COUNT
-        val name = displayName?.trim()?.ifBlank { null }
+        val name = formatShortDisplayName(displayName)
         return if (isPortuguese) {
             if (name != null) {
                 when (slot) {
