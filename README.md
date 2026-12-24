@@ -1,233 +1,162 @@
-# AGY Remote
+# AGY
 
-<div align="center">
+**Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
-**Cliente mobile dual-mode para Google Antigravity (`agy`), OpenCode e Codex — execução local on-device no Android e controle remoto P2P criptografado ponta a ponta via `iroh` QUIC.**
+![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.3.7%20%C2%B7%2012-15803D?style=flat-square)
+![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
+![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
-![Release](https://img.shields.io/badge/release-v1.3.6-15803D?style=flat-square)
-![Platform](https://img.shields.io/badge/Android-12%2B%20(ARM64)-3DDC84?style=flat-square&logo=android&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS%20%2F%20watchOS-26-000000?style=flat-square&logo=apple&logoColor=white)
-![Stack](https://img.shields.io/badge/Kotlin%20%7C%20Compose%20%7C%20Rust-1B2023?style=flat-square)
-![Transport](https://img.shields.io/badge/Transport-iroh%20QUIC%20E2EE-0F766E?style=flat-square)
-![License](https://img.shields.io/badge/License-AGPL--3.0-2E7D32?style=flat-square)
+## Primeiros passos
 
-</div>
+| Onde está o projeto? | Como começar |
+| --- | --- |
+| No celular | Selecione **Este Dispositivo**, abra **Ajustes → Ambiente Local** e instale o motor desejado. Para OpenCode e Codex, conclua também a configuração do Alpine Linux. |
+| No computador | Inicie o [conector](#pareamento-com-o-computador), gere o código de pareamento e confirme a conexão. Escolha a pasta do projeto no menu lateral. |
 
----
+O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
 
-## Visão Geral
+## O que mudou no Android 1.3.7
 
-O **AGY Remote** unifica dois fluxos de engenharia de software em uma única interface **Liquid Glass** nativa (Jetpack Compose no Android e SwiftUI no iOS/watchOS):
-
-1. **Execução Local On-Device (Android ARM64)** — embute um runtime Linux completo (**Alpine Linux musl + PRoot**), o binário Bionic oficial do **Antigravity CLI (`libagy_engine.so`)**, suporte ao **OpenCode** e **Codex**, terminal PTY nativo, gerenciamento de projetos, diffs, busca de código, tarefas com IA e marketplace completo de plugins (Google Workspace, GitHub e servidores MCP). Tudo roda diretamente no smartphone, sem depender de um computador ligado.
-2. **Controle Remoto P2P (`iroh` QUIC)** — conecta o celular diretamente ao seu computador (macOS, Linux ou Windows) executando o daemon `agy-connector`, sem servidores centrais intermediando conversas, arquivos ou aprovações. O push relay vê apenas payloads cifrados de tamanho fixo.
-
----
+- **AGY no ícone e na interface.** O pacote `moe.n4tsu.agyremote` e os links `agy-rem://` foram mantidos.
+- **Menu `+`.** Os oito atalhos de ferramentas usam quatro colunas em uma tela de 360 dp com fonte padrão. Em larguras menores ou com texto ampliado, a grade passa a duas colunas. Os nomes completos continuam disponíveis para leitores de tela.
+- **Histórico por projeto.** Depois de um turno do OpenCode ou do Codex, a primeira pergunta dá título à conversa. Abra o menu lateral e toque em **Default Home** ou na pasta usada para trabalhar. Toque no título para continuar a sessão. Mantenha o título pressionado para salvar em Markdown ou excluir a cópia local.
+- **Esforço do OpenCode.** Escolha o modelo e abra **Esforço**. O cabeçalho e o menu lateral mostram a preferência salva. O seletor do Antigravity continua usando o nível que já faz parte do ID do modelo.
+- **Plugins.** O app verifica a arquitetura e a integridade das CLIs, recupera o cache danificado e diferencia credenciais vencidas, falhas de execução e problemas de rede.
 
 ## Interface
 
-Capturas reais executadas em um **Samsung Galaxy S20 FE (Android 13, `pt-BR`)**:
-
-| Tela Inicial (Liquid Glass) | Modelos — Antigravity CLI | Modelos — OpenCode |
+| Início | Menu `+` | Histórico no menu lateral |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/01-home.png" alt="Tela inicial do AGY Remote com tema verde Liquid Glass" width="250" /> | <img src="docs/screenshots/02-modelos-antigravity.png" alt="Seletor de modelos do Antigravity CLI" width="250" /> | <img src="docs/screenshots/03-modelos-opencode.png" alt="Seletor de modelos do OpenCode" width="250" /> |
-| *Saudação dinâmica personalizada, seletor de modo (`Padrão`, `Aceitar edições`, `Automático`, `Plano`, `Turbo`), cota no topo e botão de Live Voice.* | *Catálogo atualizado em segundo plano com seleção direta por modelo e tier.* | *Catálogo vivo via `models.dev` (incluindo modelos gratuitos) e suporte a esforço `#variant` na v1.3.6.* |
+| <img src="docs/screenshots/01-home.png" width="250" alt="Tela inicial do AGY com saudação curta, modelo e esforço" /> | <img src="docs/screenshots/02-adicionar.png" width="250" alt="Menu Adicionar ao AGY com atalhos de ferramentas em duas fileiras alinhadas" /> | <img src="docs/screenshots/06-historico.png" width="250" alt="Conversa do OpenCode em Default Home com o título da primeira pergunta" /> |
 
-| Plugins & Marketplace | Ecossistema | Ajustes |
+| Antigravity CLI | OpenCode | Esforço do OpenCode |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/04-plugins-marketplace.png" alt="Marketplace de plugins com GitHub conectado e Google Workspace" width="250" /> | <img src="docs/screenshots/05-ecossistema.png" alt="Central de Ecossistema" width="250" /> | <img src="docs/screenshots/06-ajustes.png" alt="Ajustes do AGY Remote em modo local" width="250" /> |
-| *Instalação e autenticação OAuth / Device Flow direto no app para Google Workspace, GitHub e parceiros MCP.* | *Acesso unificado a servidores MCP, plugins, skills/regras/hooks e motores de IA.* | *Conexão local `Online · 0 ms`, aparência, ambiente local, voz/áudio e diagnóstico.* |
+| <img src="docs/screenshots/03-modelos-antigravity.png" width="250" alt="Modelos do Antigravity com níveis integrados ao nome" /> | <img src="docs/screenshots/04-modelos-opencode.png" width="250" alt="Seleção de modelo gratuito do OpenCode com esforço Alto" /> | <img src="docs/screenshots/05-esforco-opencode.png" width="250" alt="Seleção de esforço com sete opções, incluindo Padrão e Máximo" /> |
 
----
+| Ajustes | Ecossistema | Plugins |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/07-ajustes.png" width="250" alt="Ajustes do dispositivo local" /> | <img src="docs/screenshots/08-ecossistema.png" width="250" alt="Acesso a servidores MCP, plugins, regras e motores" /> | <img src="docs/screenshots/09-plugins-marketplace.png" width="250" alt="Marketplace com os plugins do Google Drive e Google Docs" /> |
 
-## Recursos Principais
+As nove imagens mostram os componentes Compose do app em português do Brasil, com tema escuro Liquid Glass, a 360 × 800 dp. Os [testes de interface](mobile/android/README.md#capturas-de-tela) renderizam as janelas com Robolectric e gráficos nativos do Android 15. Os nomes, o catálogo e as conversas são dados de demonstração. Os PNGs completos têm 1080 × 2400 pixels.
 
-### Motores de IA (Multi-Engine)
-- **Antigravity CLI (`agy`)** — motor Bionic ARM64 integrado, com streaming NDJSON bidirecional, raciocínio, uso de ferramentas, cotas e detecção automática de perfil da conta Google.
-- **OpenCode** — executado dentro do rootfs Alpine Linux via PRoot com catálogo atualizado de `models.dev` (modelos gratuitos e pagos), streaming JSON e controle de **esforço de raciocínio** (`Padrão`, `Low`, `Medium`, `High`, `XHigh`, `Max`) enviado diretamente como `--model provider/model#variant` (OpenCode v2).
-- **Codex** — integração com `codex exec --json` dentro do ambiente local com seleção de modelos e níveis de esforço.
+## Motores e histórico local
 
-### Ecossistema, Plugins & Autenticação Real
-- **Google Workspace (6 plugins oficiais)** — `Google Drive`, `Google Docs`, `Google Sheets`, `Google Slides`, `Google Calendar` e `Gmail` com OAuth 2.0 via Chrome Custom Tabs, servidor loopback e fallback de colagem de código. Todos os binários `linux_arm64` são fixados/validados no build estático (`1015343799`) sem dependência de glibc (`PT_INTERP`), garantindo execução confiável dentro do Alpine musl/PRoot.
-- **GitHub (`gh` v2.103.3)** — autenticação via Device Flow com detecção automática de código e verificação de integridade SHA-256 no download.
-- **13 Parceiros MCP** — Canva, Vercel, Figma, Notion, Linear, Stripe, Supabase, Dropbox, Sentry, Trello, Zapier, Netlify e Firecrawl via OAuth MCP.
-- **Skills, Regras e Hooks** — inspeção, edição e sincronização automática entre o workspace mobile e o ambiente Alpine.
+| Motor | Execução | Retomada |
+| --- | --- | --- |
+| Antigravity CLI | Binário Android ARM64 e fluxo JSON | Transcrição e identificador do próprio Antigravity |
+| OpenCode | Alpine Linux com PRoot e `opencode run --format json` | `--session ses_…` e preferência de esforço preservada |
+| Codex | Alpine Linux com PRoot e `codex exec --json` | `codex exec resume` com o identificador da conversa |
 
-### Voz em Tempo Real & Ferramentas de Engenharia
-- **Live Voice (Full-Duplex)** — pipeline de voz PCM16 com VAD (detecção de atividade de voz), leitura contínua opcional, narração de passos de ferramentas e taxa de fala ajustável.
-- **Ferramentas integradas no composer e no menu lateral** — Terminal Linux PTY completo, visualizador de `git diff`, busca de código, gerenciador de projetos/arquivos, lista de tarefas com runner de IA (To-Do), artefatos, inspeção de Swarm e logs estruturados.
-- **Métricas por turno e cotas** — duração real do turno, contagem compacta de tokens (`entrada`, `saída`, `raciocínio` e `total`), créditos de IA e janelas de renovação do plano.
+Ao escolher **Alto** no OpenCode, por exemplo, o app envia `--model provedor/modelo#high`. **Padrão** omite o sufixo. O catálogo pode incluir modelos gratuitos e pagos. A disponibilidade de cada variante depende do provedor.
 
-### Experiência Remota P2P
-- **Zero servidores centrais no plano de dados** — tráfego direto entre celular e computador via **`iroh` QUIC** com criptografia ponta a ponta.
-- **Pareamento zero-trust** — código QR ou texto de uso único (expira em 10 minutos) com confirmação de 6 dígitos derivados das chaves de ambos os dispositivos; o computador nunca exibe o número.
-- **Notificações acionáveis** — aprovações `Allow / Deny` direto da notificação através de um push relay open-source que transporta apenas envelopes cifrados de tamanho fixo.
+A tela inicial reserva o espaço para a saudação e a mensagem. O histórico fica no menu lateral. Na primeira leitura, o AGY tenta importar as sessões principais do banco compatível do OpenCode, testado com a versão 2.5.1. A importação ignora sessões arquivadas, sessões filhas e pastas sem cadastro. Uma transcrição já existente tem prioridade.
 
----
+**Privacidade do histórico.** As transcrições podem conter trechos de código, perguntas e saídas de ferramentas. A exclusão pelo menu remove os dados da conversa no histórico do AGY. O banco interno do OpenCode, os registros do Codex e as cópias Markdown exportadas têm ciclos de vida próprios. Revise os arquivos antes de compartilhá-los.
+
+## Ferramentas e integrações
+
+O menu `+` reúne anexos, contexto de arquivos, comandos, voz em tempo real, diff, busca, terminal PTY, tarefas, artefatos, projetos, Swarm e logs. O AGY também apresenta duração, tokens de entrada, saída e raciocínio por turno, além de cotas e janelas de renovação quando disponíveis.
+
+Em **Ajustes → Ecossistema**, configure os servidores MCP, os plugins, as regras, os hooks e os motores.
+
+| Integração | Autenticação e diagnóstico |
+| --- | --- |
+| Google Drive, Docs, Sheets, Slides, Calendar e Gmail | OAuth no navegador. As seis CLIs de referência usam o build estático ARM64 `1015343799`. |
+| GitHub | O `gh` 2.103.3 solicita um código de dispositivo. Confirme o código em [github.com/login/device](https://github.com/login/device). |
+| Canva, Vercel, Figma, Notion, Linear, Stripe, Supabase, Dropbox, Sentry, Trello, Zapier, Netlify e Firecrawl | Autorização MCP de cada servidor no Antigravity. Uma credencial de outro servidor não confirma a conexão do plugin escolhido. |
+
+Se a autorização expirar sem possibilidade de renovação, reconecte o plugin. Se o Android negar a execução, confira o ambiente local e repare o PRoot. A linha final `libproot.so --help` costuma aparecer depois da causa do erro. O app prioriza o diagnóstico anterior a ela.
+
+## Pareamento com o computador
+
+Com o Antigravity CLI instalado no computador, revise o instalador do seu sistema antes de executá-lo a partir da raiz do repositório.
+
+**macOS ou Linux**
+
+```sh
+sh server/scripts/install.sh
+agy-connector up
+agy-connector pair
+```
+
+**Windows com PowerShell**
+
+```powershell
+.\server\scripts\install.ps1
+agy-connector up
+agy-connector pair
+```
+
+Leia o QR code ou cole o código de uso único no app. Ele vale por dez minutos. Confira os seis dígitos mostrados no celular e digite-os no computador. O tráfego entre os dispositivos usa `iroh` sobre QUIC com criptografia de ponta a ponta, inclusive quando precisa de relay.
+
+```sh
+agy-connector check                  # testa a comunicação com o CLI
+agy-connector devices                # lista os dispositivos pareados
+agy-connector set-turbo off          # bloqueia o modo Turbo
+agy-connector add-workspace ./repo   # libera a pasta para anexos
+agy-connector unpair ID              # revoga um dispositivo
+agy-connector down                   # encerra o conector
+```
+
+Use apenas pastas que deseja disponibilizar ao agente. A configuração de [push no Android](docs/push-android.md) é opcional e requer um projeto Firebase. O [serviço de notificações](relay/README.md) transporta envelopes cifrados.
+
+## Compilação do Android
+
+Use JDK 17 ou superior, Android SDK 37, NDK, CMake e Rust estável com `rustup`. Os passos completos, a assinatura e a validação do APK estão no [guia do módulo Android](mobile/android/README.md).
+
+```sh
+cd mobile/android
+rustup target add aarch64-linux-android
+./native/prepare-runtime.sh
+ABIS=arm64-v8a ./native/build-rust.sh
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+```
+
+**Atualização sem perda de dados.** Para instalar por cima da versão anterior, o Android exige uma assinatura compatível com a do APK instalado. Sem a chave configurada, o Gradle usa a assinatura de depuração para testes. Mantenha o app instalado se houver divergência de certificado. Desinstalá-lo pode apagar os dados locais.
 
 ## Arquitetura
 
 ```mermaid
-flowchart TB
-    subgraph UI["Camada de Apresentação (Jetpack Compose • Liquid Glass)"]
-        Home["ZeroState / Chat / Live Voice"]
-        Sheets["ModelPicker • Usage • Plugins • Settings"]
-        Tools["Terminal PTY • Diff • Code Search • To-Do"]
-    end
-
-    subgraph State["Estado & Contrato de Transporte"]
-        VM["WorkspaceViewModel"]
-        T["Transport Abstraction"]
-    end
-
-    subgraph Local["Modo Local (On-Device ARM64)"]
-        LWT["LocalWorkspaceTransport"]
-        SJM["StreamJsonManager / Adapters"]
-        PRoot["PRoot + Alpine Linux (musl)"]
-        Bionic["libagy_engine.so (Bionic)"]
-        Static["Static ELF64 CLIs (gh, Workspace 1015343799)"]
-        OC["OpenCode v2 (--model id#variant) & Codex"]
-    end
-
-    subgraph Remote["Modo Remoto (P2P E2EE)"]
-        JNI["Rust JNI (agy-p2p-jni)"]
-        QUIC["iroh QUIC Direct / Relay Fallback"]
-        Conn["agy-connector (macOS / Linux / Windows)"]
-        Push["Cloudflare Worker Push Relay (E2EE)"]
-    end
-
-    UI --> VM --> T
-    T -->|local| LWT --> SJM
-    SJM --> PRoot
-    PRoot --> Bionic
-    PRoot --> Static
-    PRoot --> OC
-    T -->|remote| JNI --> QUIC --> Conn
-    Conn --> Push
+flowchart LR
+    UI[Compose] --> VM[WorkspaceViewModel]
+    VM --> L[LocalWorkspaceTransport]
+    VM --> P[JNI Rust e iroh]
+    P --> C[agy-connector]
+    L --> S[StreamJsonManager]
+    S --> A[Antigravity CLI]
+    S --> O[OpenCode e Codex no Alpine]
+    S --> H[Histórico JSONL]
+    H --> L
 ```
 
-### Decisões de Engenharia Relevantes
-- **Compatibilidade ELF64 estática no Android (`musl` vs `glibc`)**: o rootfs embarcado usa Alpine Linux (musl) sem runtime glibc. Na v1.3.6, `PluginAuthPtyManager` inspeciona os program headers ELF64 (`PT_INTERP == 3`) antes de executar ou reutilizar qualquer CLI do Google Workspace; binários dinâmicos antigos (`986250228` / `1013145354`) são automaticamente descartados, o script launcher é promovido para `1015343799` e os symlinks apontam direto para o binário estático verificado.
-- **Abstração de esforço por motor**: modelos Antigravity CLI que já codificam o esforço no próprio ID (ex.: `gemini-neon-high`) permanecem sem linha redundante de esforço; já o OpenCode mantém preferência própria (`openCodeEffort`) e aplica `#variant` na CLI v2 sem interferir nos demais motores.
-- **Extração de causa-raiz em falhas PRoot**: erros como `fatal error: see 'libproot.so --help'.` são filtrados em favor da linha diagnóstica real (`proot error: ...`), evitando mensagens opacas para o usuário.
-- **Layout de cabeçalhos resiliente**: `SheetBar` utiliza `Row` com `weight(1f)` em vez de padding horizontal fixo, eliminando sobreposição entre títulos longos em português (`"Adicionar ao Agy"`, `"Selecionar modelo"`) e o botão `"Concluído"`.
+## Código e documentação
 
----
+| Diretório | Conteúdo |
+| --- | --- |
+| [mobile/android](mobile/android/) | Kotlin, Compose, serviços locais, PRoot, terminal e ponte JNI. |
+| [mobile/ios](mobile/ios/) | Projeto SwiftUI para iOS e watchOS, gerado com XcodeGen. |
+| [server](server/) | Conector Rust, protocolo comum e bibliotecas para Android e iOS. |
+| [relay](relay/) | Serviço de notificações para Cloudflare Workers. |
+| [docs](docs/) | [Protocolo](docs/protocol.md), [ponte com o CLI](docs/bridge.md), [publicação do conector](docs/releasing-connector.md), [localização](docs/LOCALIZATION.md) e [privacidade](docs/privacy.html). |
 
-## Segurança e Privacidade
-
-- **Criptografia de ponta a ponta**: todo tráfego remoto passa por `iroh` QUIC autenticado pelas chaves públicas dos dispositivos pareados.
-- **Proteção de tela em fluxos sensíveis**: janelas de autenticação de plugins/OAuth aplicam `FLAG_SECURE` e marcam códigos copiados com `EXTRA_IS_SENSITIVE` no Android 13+.
-- **Redação automática de segredos**: logs e mensagens de erro sanitizam `code`, `state`, `client_secret`, `access_token`, `refresh_token`, `id_token`, tokens `Bearer`, `ya29.*` e tokens do GitHub (`gh*_*`, `github_pat_*`).
-- **Verificação de integridade**: o instalador do `agy-connector` valida assinatura Ed25519 + SHA-256 do manifesto; o download da CLI `gh` valida hash SHA-256 fixado em código.
-- **Controle explícito de permissões**: o modo `Turbo` pode ser bloqueado no computador (`agy-connector set-turbo off`), e pastas sensíveis (`/` ou `~`) não são expostas para anexos sem liberação explícita (`agy-connector add-workspace`).
-
----
-
-## Estrutura do Repositório
-
-| Diretório | Responsabilidade |
-| :--- | :--- |
-| `mobile/android/` | Aplicativo Android (Kotlin, Jetpack Compose, `libproot.so`, ponte PTY C, JNI Rust). |
-| `mobile/ios/` | Aplicativo iOS 26 / watchOS 26 (SwiftUI, `NotificationService`, `Shared`, `project.yml`). |
-| `server/` | Workspace Rust: `agy-connector`, `agy-p2p-common`, `agy-p2p-ffi` (iOS), `agy-p2p-jni` (Android) e `vendor/`. |
-| `relay/` | Push relay open-source (Cloudflare Worker, AGPL-3.0). |
-| `docs/` | Protocolo, requisitos da ponte, localização, push Android e capturas de tela (`docs/screenshots/`). |
-
----
-
-## Instalação do Conector (Modo Remoto)
-
-Execute no computador onde o `agy` está instalado:
-
-### macOS e Linux (`x86_64` / `arm64`)
-```sh
-curl -fsSL https://n4t.su/agy/ | sh
-agy-connector up      # inicia em segundo plano
-agy-connector pair    # gera QR Code + código de uso único (10 min)
-agy-connector down    # encerra o daemon
-```
-
-Para iniciar automaticamente no login (`LaunchAgent` no macOS / `systemd --user` no Linux):
-```sh
-curl -fsSL https://n4t.su/agy/ | sh -s -- --service
-```
-
-### Windows (PowerShell)
-```powershell
-irm https://raw.githubusercontent.com/NarYuki/agy-remote/main/server/scripts/install.ps1 | iex
-```
-
-### Comandos úteis
-```sh
-agy-connector devices             # lista dispositivos pareados
-agy-connector unpair <id>         # remove um dispositivo
-agy-connector reset-pairing       # revoga todos os pareamentos
-agy-connector set-turbo off       # bloqueia execução sem aprovação
-agy-connector add-workspace <dir> # libera pasta para anexos
-agy-connector check               # testa a comunicação com o agy
-agy-connector update              # atualiza o conector (verifica Ed25519 + SHA-256)
-```
-
----
-
-## Compilando a partir do Código-Fonte
-
-**Pré-requisitos:** JDK 17, Android SDK/NDK, Rust (stable via `rustup`), Node.js 20+ (para o relay) e Xcode 26 + `xcodegen` (para iOS).
+<details>
+<summary>Compilar os demais componentes a partir da raiz do repositório</summary>
 
 ```sh
-# 1. Conector (macOS / Linux)
+# Conector local com Rust e Zsh
 server/scripts/build_connector.sh
 (cd server && cargo test)
 
-# 2. Android (ARM64)
-cd mobile/android
-./native/build-rust.sh                          # compila agy-p2p-jni -> app/src/main/jniLibs
-./gradlew :app:testDebugUnitTest                # executa toda a suíte de testes unitários
-./gradlew :app:assembleRelease                  # gera APK release
-
-# 3. iOS
+# iOS com Xcode 26 e XcodeGen
 mobile/ios/scripts/build_xcframework.sh
-cd mobile/ios
-cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig
-xcodegen generate
-open AntigravityRemote.xcodeproj
+(cd mobile/ios && cp -n Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig && xcodegen generate)
+open mobile/ios/AntigravityRemote.xcodeproj
 
-# 4. Push Relay
-cd relay && npm install && npm test
+# Relay com Node.js 20 ou mais recente
+(cd relay && npm install && npm test)
 ```
 
-> **Assinatura de release:** o Gradle lê keystore e senhas apenas de propriedades/variáveis de ambiente (`AGY_UPLOAD_STORE_FILE`, `AGY_UPLOAD_STORE_PASSWORD`, `AGY_UPLOAD_KEY_ALIAS`, `AGY_UPLOAD_KEY_PASSWORD`). Nunca comite arquivos `.jks`, `google-services.json` ou `.apk` no repositório.
+</details>
 
----
-
-## Status Atual
-
-- **Android (Local + Remoto P2P):** `v1.3.6` (`versionCode 11`, `arm64-v8a`)
-- **Conector:** `agy-connector` `0.2.7`
-
-### Novidades da `v1.3.6`
-- Correção de **todos os 6 plugins do Google Workspace** (`gdrive`, `gdocs`, `gsheets`, `gslides`, `gcalendar`, `gmail`) eliminando o erro `libproot.so --help` com binários ARM64 estáticos (`1015343799`), checagem ELF64 `PT_INTERP` e atualização automática de scripts launcher antigos.
-- Melhoria no diagnóstico de falhas do PRoot (exibe a causa real em vez do trailer genérico `--help`).
-- Seletor de **Esforço** (`Padrão`, `Low`, `Medium`, `High`, `XHigh`, `Max`) integrado ao **OpenCode v2** via `--model provider/model#variant`, mantendo o Antigravity CLI limpo sem linha redundante.
-- Correção definitiva da sobreposição de títulos no `SheetBar` (`"Adicionar ao Agy"`, `"Selecionar modelo"` x `"Concluído"`).
-- Remoção do bloco de conversas anteriores da tela inicial e formatação curta do nome na saudação (ex.: `"João Emanuel"`).
-- Nova documentação completa em português (`pt-BR`) com capturas reais do app.
-
----
-
-## Documentação Complementar
-
-- [`docs/protocol.md`](docs/protocol.md) — especificação do protocolo app ↔ conector
-- [`docs/bridge.md`](docs/bridge.md) — requisitos da ponte com o CLI
-- [`docs/releasing-connector.md`](docs/releasing-connector.md) — empacotamento e assinatura de releases do conector
-- [`docs/LOCALIZATION.md`](docs/LOCALIZATION.md) — guia de localização e manutenção de idiomas
-- [`docs/push-android.md`](docs/push-android.md) — configuração de push (FCM) no Android
-- [`relay/README.md`](relay/README.md) — deploy do push relay próprio
-- [`docs/privacy.html`](docs/privacy.html) — política de privacidade
-
----
-
-## Licença
-
-Distribuído sob a licença **AGPL-3.0** — consulte [`LICENSE`](LICENSE).
+O código do AGY é distribuído sob a [AGPL-3.0](LICENSE). Os componentes de terceiros mantêm as respectivas licenças.

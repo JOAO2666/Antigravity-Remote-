@@ -1,51 +1,81 @@
-# AGY Remote for Android
+# AGY para Android
 
-Kotlin + Jetpack Compose (Material 3 as a base, matching the iOS app), minSdk 31, targetSdk 36.
-Talks protocol v1 (`../../docs/protocol.md`) to agy-connector over iroh QUIC through the Rust library in
-`server/agy-p2p-jni`.
+O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A versão 1.3.7 usa `versionCode = 12`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK é destinado a dispositivos `arm64-v8a`.
 
-## Build
+## Preparar o ambiente
 
-Requirements: Android SDK (platform 36), JDK 17+ (Android Studio's bundled JBR works), and for the
-native part the Android NDK plus rustup with the Android targets.
+Execute os comandos a partir de `mobile/android/`. Use um JDK 17 ou superior, o SDK Android 37, o NDK 28, CMake 3.22.1, Rust estável via `rustup`, Bash, `curl` e `tar`. Defina `ANDROID_HOME` e, se houver várias versões do NDK, `ANDROID_NDK_HOME`. A compilação de referência usou o JDK 21 e o NDK 28.2.13676358.
 
 ```sh
-# 1. Native P2P library -> app/src/main/jniLibs/<abi>/libagy_p2p_jni.so
-rustup target add aarch64-linux-android x86_64-linux-android   # once
-./native/build-rust.sh                 # ABIS="arm64-v8a x86_64" PROFILE=release by default
-# (or: ./gradlew buildRust)
-
-# 2. App
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # if no system JDK
-./gradlew assembleDebug
+rustup target add aarch64-linux-android
+./native/prepare-runtime.sh
+ABIS=arm64-v8a ./native/build-rust.sh
+./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-`build-rust.sh` uses the NDK's clang directly (no cargo-ndk needed) and rustup's `cargo`/`rustc`
-(a Homebrew Rust has no Android std). The NDK is taken from `ANDROID_NDK_HOME`, else the newest one
-under `$ANDROID_HOME/ndk` or `~/Library/Android/sdk/ndk`.
+1. `prepare-runtime.sh` confere o SHA-256 do pacote de PRoot do repositório e do [código C do Termux v0.118.0](https://github.com/termux/termux-app/blob/6e2689f55295fa444be8ac8592c527c2c5ef3253/terminal-emulator/src/main/jni/termux.c). Recompila a mesma interface JNI com alinhamento de 16 KiB. Para usar uma cópia local desse fonte, defina `TERMUX_C_SOURCE`. A verificação de integridade é mantida.
+2. `build-rust.sh` usa o Clang do NDK para compilar `agy-p2p-jni`. Sem a biblioteca, o transporte remoto fica indisponível. Os arquivos gerados ficam em `app/src/main/jniLibs/arm64-v8a/`, fora do Git.
+3. O Gradle compila a ponte PTY e o executável auxiliar do PRoot, executa os testes e gera `app/build/outputs/apk/release/app-release.apk`. Os relatórios ficam em `app/build/reports/tests/testDebugUnitTest/`.
 
-Without the `.so` the app still builds and runs: `NativeP2P.isAvailable` is false and the app uses
-`UnavailableTransport`, which fails every request cleanly (useful for UI work).
+Instale os motores locais pelo assistente do Android. Um clone comum não inclui o binário do Antigravity, os dados do Alpine, credenciais ou configurações de conta. Para receber notificações de um computador pareado, siga a [configuração do Firebase](../../docs/push-android.md). Sem `app/google-services.json` o APK é compilado sem registro de push FCM.
 
-## Layout
+Para conferir o pacote gerado, execute os testes auxiliares e o verificador com Python 3. Ele valida os rótulos, a versão, a assinatura, as bibliotecas do terminal, do PRoot e do transporte P2P, além do alinhamento dos segmentos ELF em páginas de 16 KiB.
 
-- `net/` — `NativeP2P` (JNI), `P2PTransport`, protocol types (`Protocol.kt`), `ConnectorClient` (typed calls; `turn.start` as a Flow).
-- `state/` — `WorkspaceViewModel` (connection with 5 s retries, chats, turns, options, toasts), `Store` (prefs), `Haptics`.
-- `ui/theme` — design tokens (colours, type, metrics, springs).
-- `ui/effects` — AGSL backdrop curtains and header glow (gradient fallback on Android 12).
-- `ui/setup` — the setup pages (ported from the iOS `LandingView`).
-- `ui/workspace` — header, transcript, zero state, mode chips, composer, sidebar drawer.
-- `ui/chat` — Markdown, code blocks, activity/plan/approval cards, notices.
-- `ui/sheets` — model picker, usage, Add to Agy, settings, computers, search, QR scanner, notifications explainer, folder picker.
+```sh
+python3 tools/test_release.py
+python3 tools/verify_release.py app/build/outputs/apk/release/app-release.apk
+```
 
-## Strings
+Use `--unsigned` no verificador somente para um APK preparado para assinatura externa.
 
-`app/src/main/res/values*/strings_catalog.xml` is generated from the iOS catalogs for all 20
-languages — re-run after the catalogs change:
+## Assinatura e instalação
+
+Para uma atualização direta, use o certificado do APK anterior. O Gradle aceita as propriedades abaixo em `~/.gradle/gradle.properties` ou como variáveis de ambiente.
+
+| Propriedade | Valor esperado |
+| --- | --- |
+| `AGY_UPLOAD_STORE_FILE` | Caminho absoluto do keystore privado |
+| `AGY_UPLOAD_STORE_PASSWORD` | Senha do keystore |
+| `AGY_UPLOAD_KEY_ALIAS` | Alias da chave de assinatura |
+| `AGY_UPLOAD_KEY_PASSWORD` | Senha da chave |
+
+Sem o keystore, o projeto usa a chave de depuração local até no build `release`. Esse APK serve para testes. Para assinar em outra máquina, gere um arquivo sem assinatura e leve somente o APK para o ambiente que guarda a chave.
+
+```sh
+./gradlew :app:assembleRelease -PAGY_UNSIGNED_RELEASE=true
+cd app/build/outputs/apk/release
+apksigner sign --ks "$AGY_UPLOAD_STORE_FILE" --ks-key-alias "$AGY_UPLOAD_KEY_ALIAS" \
+  --out AGY-assinado.apk app-release-unsigned.apk
+apksigner verify --verbose --print-certs AGY-assinado.apk
+apksigner verify --print-certs /caminho/para/apk-anterior.apk
+```
+
+Compare os certificados antes de usar `adb install -r AGY-assinado.apk`. Em instalações com Play App Signing, use o canal de distribuição que assina a instalação existente. **Não desinstale o aplicativo para contornar uma divergência de certificado.** Isso pode apagar conversas, projetos e sessões locais.
+
+## Onde cada mudança acontece
+
+- `WorkspaceViewModel` mantém as listas por dispositivo e atualiza o menu lateral ao receber `chats.changed`. `LocalWorkspaceTransport` oferece o mesmo [contrato de transporte](../../docs/protocol.md) usado pelo cliente remoto.
+- `StreamJsonManager` fixa a sessão principal, reúne a resposta e o uso das etapas e grava o turno antes de indicar que o motor está ocioso. `OpenCodeStreamAdapter` usa `--session` e acrescenta `#variant` ao ID do modelo quando há uma escolha explícita. A preferência é `AppSettings.openCodeEffort`.
+- `ConversationManager` usa `$HOME/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`. `ExternalTranscript.kt` grava `USER_INPUT` e `PLANNER_RESPONSE` com origem, motor, pasta, modelo, duração, tokens e ferramentas. O arquivo temporário é sincronizado e renomeado no mesmo diretório.
+- `OpenCodeHistoryImport` faz uma leitura inicial do banco `/root/.local/share/opencode/opencode.db` no Alpine. A leitura usa as tabelas `session_v2`, `session_message` e `session_part`. O banco continua sob controle do OpenCode. Uma versão de esquema desconhecida ou um banco bloqueado não impede a leitura dos JSONL. O app tenta novamente na próxima inicialização se a leitura falhar.
+- `PluginCliCache` verifica ELF64, arquitetura AArch64, segmentos, ausência de `PT_INTERP` e SHA-256. Uma versão posterior de um launcher oficial precisa passar pela validação antes de substituir o build de referência. `PluginCredentials` separa os registros OAuth por plugin.
+- `SheetKit.kt` e `GlassSurfaceKit.kt` reservam espaço para os títulos e as ações. `Sheets.kt` adapta a grade do menu `+` à largura e à escala da fonte. `ZeroState.kt` e `HomePrompts.kt` mantêm a saudação na região acima do teclado.
+
+## Capturas de tela
+
+Os testes de interface usam o renderizador nativo do Robolectric e `PixelCopy` nas janelas do Android, com recursos em `pt-BR` e dados locais de exemplo. Gere as nove imagens em uma pasta de revisão antes de atualizar [docs/screenshots](../../docs/screenshots).
+
+```sh
+AGY_SCREENSHOT_DIR="$PWD/build/screenshots" \
+  ./gradlew :app:testDebugUnitTest --tests '*GlassScreensTest' --rerun
+```
+
+A suíte usa cenários locais por padrão. Para verificar os executáveis oficiais, `AGY_TEST_CLI_DIR` pode apontar para um diretório de teste com `gh`, `gdrive`, `gdocs`, `gsheets`, `gslides`, `gcalendar` e `gmail`. `AGY_TEST_OC_DATABASE` aceita uma cópia de teste do banco OpenCode 2.5.1 com uma sessão em `/root/workspace`, dois turnos e 22 tokens. Use apenas dados fictícios. Os testes dispensam contas reais.
+
+Para regenerar os 20 catálogos de texto depois de alterar as traduções do iOS, execute o comando abaixo. O conversor mantém a marca AGY no Android.
 
 ```sh
 python3 tools/convert_xcstrings.py ../ios/Sources/Resources app/src/main/res
 ```
 
-Strings the iOS catalog doesn't have yet (Settings rows, sheet titles, …) are in
-`res/values/strings.xml`, English only.
+Os XMLs específicos do Android ficam em `app/src/main/res/values*/`. Não inclua APKs, keystores, tokens, bancos locais nem credenciais do Firebase no repositório.
