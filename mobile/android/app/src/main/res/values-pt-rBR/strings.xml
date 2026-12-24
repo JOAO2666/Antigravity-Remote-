@@ -99,4 +99,14 @@
     <string name="home_greeting_generic">Olá</string>
     <string name="home_prompt_headline">Alguma sugestão fora da caixa?</string>
     <string name="updating_models">Atualizando modelos…</string>
+    <string name="main_chat">Chat principal</string>
+    <string name="live_latency">Ao vivo</string>
+    <string name="quote_message">Citar</string>
+    <string name="app_credits">Inspirado no Android Workspace e no Antigravity AGY Remote. Agradecemos às equipes e a quem contribuiu com os dois projetos.</string>
+    <string name="camera_denied">Permita o acesso à câmera para tirar uma foto.</string>
+    <string name="photo_camera_unavailable">Não foi possível abrir a câmera. Tente selecionar uma foto.</string>
+    <string name="cannot_read_photo">Não foi possível ler a foto. Escolha outra imagem.</string>
+    <string name="wait_engine_change">Aguarde o fim da resposta para trocar de motor.</string>
+    <string name="select_local_engine">Selecionar motor local</string>
+    <string name="navigate_back">Voltar</string>
 </resources>

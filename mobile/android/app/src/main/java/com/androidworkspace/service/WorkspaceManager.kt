@@ -121,7 +121,7 @@ class WorkspaceManager(private val context: Context) {
         list.add(
             WorkspaceFolder(
                 id = "default_home",
-                name = "Default Home",
+                name = context.getString(moe.n4tsu.agyremote.R.string.main_chat),
                 path = homeDir.absolutePath,
                 isDefault = true,
                 isExternal = false,

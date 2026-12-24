@@ -716,7 +716,7 @@ private fun LiveVoiceOrb(
             LiveVoiceState.LISTENING -> moe.n4tsu.agyremote.ui.theme.Brand.mint
             LiveVoiceState.SPEAKING -> c.connectedGreen
             LiveVoiceState.THINKING,
-            LiveVoiceState.INTERRUPTING -> moe.n4tsu.agyremote.ui.theme.Brand.violet
+            LiveVoiceState.INTERRUPTING -> c.connectedGreen
             LiveVoiceState.MUTED -> c.onSurfaceMuted
             LiveVoiceState.ERROR -> c.errorRed
             LiveVoiceState.IDLE -> moe.n4tsu.agyremote.ui.theme.Brand.mint

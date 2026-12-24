@@ -95,6 +95,9 @@ import kotlin.math.roundToInt
 /** Within this distance of the end still counts as reading the latest output. */
 private val FOLLOW_SLACK = 48.dp
 
+internal fun quotedDraft(reply: String, draft: String): String =
+    reply.trim().lineSequence().joinToString("\n") { "> $it" } + "\n\n" + draft
+
 /**
  * The conversation (spec 5.2, 5.3). The list is reversed (index 0 is the newest message), so a
  * growing reply keeps the end in view while the reader is there, and once they scroll up nothing
@@ -111,6 +114,7 @@ fun ChatTranscript(
     modifier: Modifier = Modifier,
     jumpBottom: Dp = contentPadding.calculateBottomPadding(),
     showJumpButton: Boolean = true,
+    onQuote: (String) -> Unit = { vm.draft = quotedDraft(it, vm.draft) },
     onDistance: (Float) -> Unit = {},
 ) {
     val c = LocalAppColors.current
@@ -217,7 +221,7 @@ fun ChatTranscript(
             verticalArrangement = Arrangement.spacedBy(Metrics.MESSAGE_SPACING.dp),
         ) {
             itemsIndexed(reversed, key = { i, _ -> keys[i] }, contentType = { _, m -> if (m.fromUser) 0 else 1 }) { _, m ->
-                MessageRow(RowModel(m), if (m.live) liveIndicator else idleIndicator, onAnswer, onQuestion, onRetry)
+                MessageRow(RowModel(m), if (m.live) liveIndicator else idleIndicator, onAnswer, onQuestion, onRetry, onQuote)
             }
         }
         TranscriptScrollBar(list, distancePx, viewport, padding, Modifier.align(Alignment.CenterEnd))
@@ -284,9 +288,9 @@ class RowModel(val message: Message) {
 
 @Composable
 fun MessageRow(row: RowModel, indicator: IndicatorStyle, onAnswer: (Approval, String) -> Unit,
-               onQuestion: (Approval, org.json.JSONObject?) -> Unit, onRetry: (Message) -> Unit) {
+               onQuestion: (Approval, org.json.JSONObject?) -> Unit, onRetry: (Message) -> Unit, onQuote: (String) -> Unit) {
     val m = row.message
-    if (m.fromUser) UserBubble(m) else AgentMessage(m, indicator, onAnswer, onQuestion, onRetry)
+    if (m.fromUser) UserBubble(m) else AgentMessage(m, indicator, onAnswer, onQuestion, onRetry, onQuote)
 }
 
 @Composable
@@ -313,7 +317,7 @@ private fun UserBubble(m: Message) {
 
 @Composable
 private fun AgentMessage(m: Message, indicator: IndicatorStyle, onAnswer: (Approval, String) -> Unit,
-                         onQuestion: (Approval, org.json.JSONObject?) -> Unit, onRetry: (Message) -> Unit) {
+                         onQuestion: (Approval, org.json.JSONObject?) -> Unit, onRetry: (Message) -> Unit, onQuote: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Metrics.AGENT_SIDE_PADDING.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // While the turn runs its plan sits above the composer (PlanNotice); afterwards, here.
         if (m.plan.isNotEmpty() && !m.live) PlanCard(m.plan)
@@ -356,7 +360,7 @@ private fun AgentMessage(m: Message, indicator: IndicatorStyle, onAnswer: (Appro
             TurnMetricsFooter(
                 seconds = m.seconds,
                 tokens = m.tokens,
-                actions = if (m.text.isNotEmpty()) { { MessageActions(m.text) { onRetry(m) } } } else null,
+                actions = if (m.text.isNotEmpty()) { { MessageActions(m.text, onQuote) { onRetry(m) } } } else null,
             )
         }
     }

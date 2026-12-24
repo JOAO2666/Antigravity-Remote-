@@ -998,17 +998,19 @@ class StreamJsonManager private constructor(
     suspend fun sendUserPrompt(
         prompt: String,
         linkedTodoId: String? = null,
-        linkedTodoTitle: String? = null
+        linkedTodoTitle: String? = null,
+        imagePaths: List<String> = emptyList()
     ): Result<Unit> = withContext(Dispatchers.IO) {
         sendPromptMutex.withLock {
-            sendUserPromptLocked(prompt, linkedTodoId, linkedTodoTitle)
+            sendUserPromptLocked(prompt, linkedTodoId, linkedTodoTitle, imagePaths)
         }
     }
 
     private suspend fun sendUserPromptLocked(
         prompt: String,
         linkedTodoId: String? = null,
-        linkedTodoTitle: String? = null
+        linkedTodoTitle: String? = null,
+        imagePaths: List<String> = emptyList()
     ): Result<Unit> {
         if (_isGenerating.value) {
             val busyMsg = "Engine is currently generating a response. Wait for the turn to finish before sending another prompt."
@@ -1021,6 +1023,7 @@ class StreamJsonManager private constructor(
         if (currentEngine.isExternalCli) {
             return sendExternalCliTurnLocked(
                 engine = currentEngine,
+                imagePaths = imagePaths,
                 prompt = prompt,
                 addUserMessage = true,
                 userMessageId = null,
@@ -1069,7 +1072,7 @@ class StreamJsonManager private constructor(
             // {"event":"user","message":{"content":"..."}}
             val appSettings = AppSettings.getInstance(context)
             val wirePrompt = PromptInstructionFormatter.applyCustomInstructionsToWirePrompt(
-                prompt = prompt,
+                prompt = withImageReferences(prompt, imagePaths),
                 enabled = appSettings.customInstructionsEnabled.value,
                 instructions = appSettings.customInstructionsText.value
             )
@@ -3197,6 +3200,7 @@ class StreamJsonManager private constructor(
     }
 
     private suspend fun sendExternalCliTurnLocked(
+        imagePaths: List<String> = emptyList(),
         engine: EngineType,
         prompt: String,
         addUserMessage: Boolean,
@@ -3326,6 +3330,7 @@ class StreamJsonManager private constructor(
                 when (engine) {
                     EngineType.OPENCODE -> {
                         val res = openCodeAdapter.executeTurn(
+                            imagePaths = imagePaths,
                             prompt = wirePrompt,
                             sessionId = sessionIdAtStart,
                             model = model,
@@ -3353,6 +3358,7 @@ class StreamJsonManager private constructor(
                     }
                     EngineType.CODEX -> {
                         val res = codexAdapter.executeTurn(
+                            imagePaths = imagePaths,
                             prompt = wirePrompt,
                             threadId = sessionIdAtStart,
                             model = model,

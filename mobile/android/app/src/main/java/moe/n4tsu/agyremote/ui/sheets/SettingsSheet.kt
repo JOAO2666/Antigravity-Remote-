@@ -2,6 +2,7 @@ package moe.n4tsu.agyremote.ui.sheets
 
 import android.Manifest
 import android.content.pm.PackageManager
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,7 +113,7 @@ fun SettingsSheet(
             "notifications" -> NotificationsPage(vm, onBack = { page = "main" }, onDone = onDismiss, onExplainer = onNotificationsExplainer)
             "local" -> LocalRuntimePage(vm, onBack = { page = "main" }, onOpenTool = openToolAfterHide)
             "voice" -> VoicePage(vm, onBack = { page = "main" }, onOpenVoice = { openToolAfterHide("voice") })
-            "ecosystem" -> EcosystemPage(onBack = { page = "main" }, onOpenTool = openToolAfterHide)
+            "ecosystem" -> EcosystemPages(vm, onBack = { page = "main" }, onTool = openToolAfterHide, close = onDismiss)
             else -> MainPage(vm, onDone = onDismiss, onModel = onModel, onUsage = onUsageAction, go = { page = it })
         } }
     }
@@ -191,7 +192,13 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
         }
         SectionHeader(stringResource(R.string.about))
         Group(listOf(
-            { SheetRow(stringResource(R.string.version), Icons.Outlined.Info, value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") },
+            {
+                Column {
+                    SheetRow(stringResource(R.string.version), Icons.Outlined.Info, value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    Text(stringResource(R.string.app_credits), style = AppType.sans(13f, color = LocalAppColors.current.onSurfaceVariant),
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
+                }
+            },
             { SheetRow(stringResource(R.string.license), Icons.Outlined.Description, value = "AGPL-3.0", chevron = true, onClick = { go("licenses") }) },
             {
                 val links = androidx.compose.ui.platform.LocalUriHandler.current
@@ -218,7 +225,7 @@ private fun themeName(t: ThemeSetting) = stringResource(when (t) { ThemeSetting.
 private fun ComputerStatusText(vm: WorkspaceViewModel) {
     val c = LocalAppColors.current
     when (vm.status) {
-        DeviceStatus.CONNECTED -> Text(stringResource(R.string.online_x_ms, vm.latencyMs), style = AppType.sans(14f, color = c.connectedGreen))
+        DeviceStatus.CONNECTED -> Text(if (vm.isLocalSelected) stringResource(R.string.live_latency) else stringResource(R.string.online_x_ms, vm.latencyMs), style = AppType.sans(14f, color = c.connectedGreen))
         DeviceStatus.STANDBY -> Text(stringResource(R.string.connecting), style = AppType.sans(14f, color = c.warningAmber))
         DeviceStatus.OFFLINE -> Text(stringResource(R.string.offline), style = AppType.sans(14f, color = c.onSurfaceVariant))
     }
@@ -234,6 +241,10 @@ private fun ComputerPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: () 
         val agy = i?.agyVersion.orEmpty()
         Group(listOfNotNull(
             { SheetRow(stringResource(R.string.name), value = d.name) },
+            if (!d.isLocal) null else ({
+                val engine by vm.appSettings.selectedEngine.collectAsState()
+                SheetRow(stringResource(R.string.tool_engines), value = engine.displayName, chevron = true, onClick = onComputers)
+            }),
             if (d.hardwareModel.isEmpty()) null else ({ SheetRow(stringResource(R.string.hardware), value = d.hardwareModel) }),
             if (agy.isEmpty()) null else ({ SheetRow(stringResource(R.string.agy), value = agy) }),
             { SheetRow(stringResource(R.string.agy_connector), value = i?.connectorVersion?.ifEmpty { null } ?: stringResource(R.string.unknown)) },
@@ -246,7 +257,7 @@ private fun ComputerPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: () 
         Group(listOfNotNull(
             { SheetRow(stringResource(R.string.status), value = stringResource(when (vm.status) { DeviceStatus.CONNECTED -> R.string.online; DeviceStatus.STANDBY -> R.string.connecting; DeviceStatus.OFFLINE -> R.string.offline })) },
             if (vm.transportName.isEmpty()) null else ({ SheetRow(stringResource(R.string.transport), value = transportLabel(vm.transportName)) }),
-            { SheetRow(stringResource(R.string.latency), value = "${vm.latencyMs} ms") },
+            { SheetRow(stringResource(R.string.latency), value = if (vm.isLocalSelected) stringResource(R.string.live_latency) else "${vm.latencyMs} ms") },
         ), inset = 20.dp)
         SectionHeader(stringResource(R.string.relay))
         Group(listOf {
@@ -260,7 +271,7 @@ private fun ComputerPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: () 
     }
 }
 
-const val REPO_URL = "https://github.com/NarYuki/agy-remote"
+const val REPO_URL = "https://github.com/JOAO2666/Antigravity-Remote-"
 const val PRIVACY_URL = "https://n4t.su/agy/privacy"
 
 /** One entry of assets/licenses.json (tools/gen_licenses.py). */
@@ -615,6 +626,52 @@ private fun VoicePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenVoice: (
                 vm.appSettings.setVoiceTtsSpeechRate(next)
             }) },
         ), inset = 20.dp)
+    }
+}
+
+@Composable
+private fun EcosystemPages(vm: WorkspaceViewModel, onBack: () -> Unit, onTool: (String) -> Unit, close: () -> Unit) {
+    var page by remember { mutableStateOf<String?>(null) }
+    val back = { page = null }
+    androidx.activity.compose.BackHandler(enabled = page != null) { back() }
+    val settingsVm: com.androidworkspace.ui.settings.SettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    SheetPages(page, { it == null }) { target ->
+        when (target) {
+            "mcp" -> com.androidworkspace.ui.settings.McpServersSheet(settingsVm, { onTool("terminal") }, embedded = true, onDismiss = back)
+            "plugins" -> com.androidworkspace.ui.settings.PluginsSheet(settingsVm, { onTool("terminal") }, embedded = true, onDismiss = back)
+            "ecosystem_config" -> com.androidworkspace.ui.settings.EcosystemConfigSheet(settingsVm, embedded = true, onDismiss = back)
+            "engines" -> {
+                SheetBar(stringResource(R.string.tool_engines), onBack = back)
+                val terminal: com.androidworkspace.ui.terminal.TerminalViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                fun launch(cmd: com.androidworkspace.ui.terminal.AlpineQuickCommand) {
+                    terminal.launchAlpineCommand(cmd)
+                    onTool("terminal")
+                }
+                com.androidworkspace.ui.settings.MultiEngineScreen(
+                    settingsViewModel = settingsVm,
+                    selectEngine = vm::selectLocalEngine,
+                    embeddedInGlassShell = true,
+                    onBack = back,
+                    onOpenAgyaAuth = {
+                        scope.launch {
+                            com.androidworkspace.chat.StreamJsonManager.getInstance(context.applicationContext).triggerAuthProbe()
+                            onTool("local_auth")
+                        }
+                    },
+                    onOpenAlpineCommand = ::launch,
+                    onStartOpenCodeBrowserSignIn = { launch(com.androidworkspace.ui.terminal.AlpineQuickCommand.OPENCODE_AUTH_LOGIN) },
+                    onStartCodexBrowserSignIn = { launch(com.androidworkspace.ui.terminal.AlpineQuickCommand.CODEX_LOGIN) },
+                    onSwitchToChatWithPill = { msg ->
+                        vm.refreshLocalState()
+                        vm.toast(msg)
+                        close()
+                    }
+                )
+            }
+            else -> EcosystemPage(onBack) { page = it }
+        }
     }
 }
 

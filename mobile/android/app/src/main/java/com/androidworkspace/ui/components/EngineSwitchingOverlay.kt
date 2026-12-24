@@ -127,11 +127,7 @@ fun EngineSwitchingOverlay(
                     if (target != null) {
                         EngineLogo(engine = target, size = 56.dp, contentDescription = null)
                     } else {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_agya_logo),
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp)
-                        )
+                        com.androidworkspace.ui.theme.AntigravityLogo(size = 56.dp)
                     }
                 }
 

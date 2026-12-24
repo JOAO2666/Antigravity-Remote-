@@ -110,4 +110,14 @@
     <string name="home_greeting_generic">Hello</string>
     <string name="home_prompt_headline">Any out-of-the-box ideas?</string>
     <string name="updating_models">Updating models…</string>
+    <string name="main_chat">Main chat</string>
+    <string name="live_latency">Live</string>
+    <string name="quote_message">Quote</string>
+    <string name="app_credits">Inspired by Android Workspace and Antigravity AGY Remote. Thanks to both projects and their contributors.</string>
+    <string name="camera_denied">Allow camera access to take a photo.</string>
+    <string name="photo_camera_unavailable">Unable to open the camera. Try selecting a photo.</string>
+    <string name="cannot_read_photo">Could not read the photo. Select another image.</string>
+    <string name="wait_engine_change">Wait until this reply finishes to switch engines.</string>
+    <string name="select_local_engine">Select local engine</string>
+    <string name="navigate_back">Back</string>
 </resources>

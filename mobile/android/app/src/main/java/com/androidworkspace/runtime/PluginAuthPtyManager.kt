@@ -143,6 +143,7 @@ class PluginAuthPtyManager(context: Context) {
         scope: CoroutineScope,
         entry: MarketplacePluginEntry,
         isAlreadyInstalled: Boolean,
+        gmailClient: GmailOAuthClient? = null,
         onRefreshNeeded: () -> Unit
     ) {
         terminate()
@@ -227,7 +228,7 @@ class PluginAuthPtyManager(context: Context) {
                         runGithubDeviceAuth(scope, generation, entry, onRefreshNeeded)
                     PluginAuthMode.AGY_PLUGIN_OAUTH ->
                         if (isWorkspaceCliPlugin(entry.id)) {
-                            runWorkspaceCliAuth(scope, generation, entry, onRefreshNeeded)
+                            runWorkspaceCliAuth(scope, generation, entry, gmailClient, onRefreshNeeded)
                         } else {
                             runAgyPluginOAuth(scope, generation, entry, onRefreshNeeded)
                         }
@@ -573,6 +574,7 @@ class PluginAuthPtyManager(context: Context) {
         scope: CoroutineScope,
         generation: Long,
         entry: MarketplacePluginEntry,
+        gmailClient: GmailOAuthClient?,
         onRefreshNeeded: () -> Unit
     ) {
         val tool = entry.id.trim().lowercase(Locale.ROOT)
@@ -616,7 +618,7 @@ class PluginAuthPtyManager(context: Context) {
             loaderPath = "",
             libraryPath = "",
             enginePath = binary.absolutePath,
-            engineArgs = listOf("auth", "login"),
+            engineArgs = workspaceLoginArgs(tool, gmailClient),
             workingDir = homeDir.absolutePath
         )
 
@@ -1327,6 +1329,9 @@ class PluginAuthPtyManager(context: Context) {
             val lower = line.lowercase(Locale.ROOT)
             fun localized(en: String, pt: String) = if (portuguese) pt else en
             return when {
+                raw.contains("restricted_client", true) || raw.contains("unregistered scope", true) ->
+                    localized("Google blocked the requested permissions. For Gmail, import an authorized desktop OAuth client.",
+                        "O Google bloqueou as permissões solicitadas. No Gmail, importe um cliente OAuth para computador autorizado.")
                 listOf("invalid_grant", "invalid_token", "token expired", "token has expired",
                     "expired_token", "re-login required", "revoked", "unauthorized", "http 401").any { it in lower } ->
                     localized("Authorization expired or was revoked. Reconnect this plugin.",
@@ -1561,6 +1566,7 @@ class PluginAuthPtyManager(context: Context) {
 
         internal fun sanitizeForDisplay(raw: String): String {
             return raw
+                .replace(Regex("""(?i)(--client-secret(?:=|\s+))\S+"""), "$1[REDACTED]")
                 .replace(
                     Regex("""([?&](?:code|state|client_secret|access_token|refresh_token|id_token)=)[^&\s"'<>]+""", RegexOption.IGNORE_CASE),
                     "$1[REDACTED]"

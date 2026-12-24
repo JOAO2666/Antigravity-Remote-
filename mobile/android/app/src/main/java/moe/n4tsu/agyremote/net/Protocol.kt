@@ -422,6 +422,25 @@ data class Limits(
     val error: String? = null,
     val needsAuth: Boolean = false,
 ) {
+    /** Sonnet and Opus are often displayed without the Claude prefix. */
+    fun forModel(id: String?, name: String?): Limit? = matchingLimits(id, name).minByOrNull { it.remaining }
+
+    fun matchingLimits(id: String?, name: String?): List<Limit> {
+        val model = "${id.orEmpty()} ${name.orEmpty()}".lowercase()
+        val families = listOf(listOf("claude", "anthropic", "sonnet", "opus", "haiku"),
+            listOf("gpt", "openai", "codex", "o1-", "o3", "o4-"), listOf("gemini", "google"))
+        val terms = families.firstOrNull { it.any(model::contains) }
+            ?: return limits.filter { it.group.contains("gemini", ignoreCase = true) }.ifEmpty { limits }
+        fun Limit.bucket() = group.ifBlank { label }.lowercase()
+        val matching = limits.filter { limit -> terms.any(limit.bucket()::contains) }
+        val dedicated = matching.filterNot { limit ->
+            families.any { it != terms && it.any(limit.bucket()::contains) }
+        }
+        return dedicated.ifEmpty { matching }.ifEmpty {
+            limits.filter { l -> families.flatten().none(l.bucket()::contains) }
+        }
+    }
+
     /** Header limit: the Gemini-group one with the least left; null when none is Gemini (iOS headerPlanLimit). */
     val headerLimit: Limit? get() = tightestGemini
     val fetchedAt: Long get() = parseIsoMillis(fetched)

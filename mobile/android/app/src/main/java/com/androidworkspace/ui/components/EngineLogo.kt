@@ -37,15 +37,7 @@ fun EngineLogo(
 
     when (engine) {
         EngineType.AGY -> {
-            val resId = if (isDark) R.drawable.ic_logo else R.drawable.ic_antigravity_a
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = modifier
-                    .size(size)
-                    .clip(RoundedCornerShape(cornerRadius))
-            )
+            com.androidworkspace.ui.theme.AntigravityLogo(modifier, size, contentDescription)
         }
 
         EngineType.OPENCODE -> {

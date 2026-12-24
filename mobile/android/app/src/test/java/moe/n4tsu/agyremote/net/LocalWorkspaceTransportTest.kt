@@ -63,7 +63,7 @@ class LocalWorkspaceTransportTest {
         assertEquals(first.prompt, item.title)
         assertEquals(home.absolutePath, item.folder)
         val info = client.info().requireSuccess()
-        assertEquals("Default Home", info.folders.single { it.path == item.folder }.name)
+        assertEquals("Chat principal", info.folders.single { it.path == item.folder }.name)
         assertTrue(info.models.all { it.efforts.isEmpty() })
         assertTrue(transport.selectConversation(item.id))
         assertEquals(EngineType.OPENCODE, settings.selectedEngine.value)
@@ -102,6 +102,21 @@ class LocalWorkspaceTransportTest {
         assertFalse(transport.deleteConversation(id))
         assertTrue(withTimeout(3_000) { deleted.await() }.getBoolean("deleted"))
         assertEquals(thread, client.chats().requireSuccess().single().id)
+        transport.close()
+    }
+
+    @Test fun codexReadsItsOwnAlpineCatalogAndPreservesConfiguredModel() = runBlocking {
+        val file = File(app.filesDir, "alpine/root/.codex/models_cache.json")
+        file.parentFile!!.mkdirs()
+        file.writeText("""{"models":[{"slug":"codex-latest","display_name":"Codex Latest"}]}""")
+        val transport = LocalWorkspaceTransport(app)
+        val client = ConnectorClient(transport, LocalWorkspaceTransport.TICKET)
+        val settings = AppSettings.getInstance(app)
+        settings.setSelectedEngine(EngineType.CODEX)
+        settings.setCodexModel("custom-codex")
+        val models = client.models(false).requireSuccess().models
+        assertEquals(listOf("codex-latest", "custom-codex"), models.map { it.id })
+        assertEquals(models, transport.cachedModels().models)
         transport.close()
     }
 

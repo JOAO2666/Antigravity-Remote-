@@ -473,7 +473,7 @@ fun WorkspacesScreen(
                     val fallbackFolder = WorkspaceFolder(
                         id = "active",
                         name = if (isDefaultHome) {
-                            "Default Home"
+                            t("Main chat", "Chat principal")
                         } else {
                             java.io.File(activeWorkspacePath).name.ifBlank { "Current Workspace" }
                         },
@@ -1525,11 +1525,12 @@ fun ActiveWorkspaceCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            val fallbackName = remember(activePath) {
+            val homeLabel = t("Main chat", "Chat principal")
+            val fallbackName = remember(activePath, homeLabel) {
                 val trimmed = activePath.trimEnd('/', '\\')
                 when {
                     trimmed.isBlank() -> "Current Workspace"
-                    trimmed.endsWith("/files/home") || trimmed.endsWith("\\files\\home") -> "Default Home"
+                    trimmed.endsWith("/files/home") || trimmed.endsWith("\\files\\home") -> homeLabel
                     else -> java.io.File(trimmed).name.ifBlank { "Current Workspace" }
                 }
             }

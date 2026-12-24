@@ -130,7 +130,7 @@ fun GlassTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val c = LocalAppColors.current
-    val resolvedDesc = backDescription ?: stringResource(R.string.cancel)
+    val resolvedDesc = backDescription ?: stringResource(R.string.navigate_back)
     Row(
         Modifier
             .fillMaxWidth()
@@ -328,6 +328,7 @@ fun GlassModalHeader(
     subtitle: String? = null,
     onDone: () -> Unit,
     doneLabel: String = stringResource(R.string.done),
+    pageBack: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
@@ -339,9 +340,11 @@ fun GlassModalHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (leading != null) {
-            leading()
-        }
+        if (pageBack != null) {
+            GlassCircleButton(40.dp, pageBack, contentDescription = stringResource(R.string.navigate_back)) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(21.dp), tint = c.onSurface)
+            }
+        } else leading?.invoke()
         Column(
             Modifier.weight(1f),
             horizontalAlignment = if (leading != null) Alignment.CenterHorizontally else Alignment.Start,
@@ -363,7 +366,7 @@ fun GlassModalHeader(
                 )
             }
         }
-        GlassDoneButton(doneLabel, onDone)
+        if (pageBack == null) GlassDoneButton(doneLabel, onDone) else leading?.invoke()
     }
 }
 
@@ -377,8 +380,13 @@ fun GlassToolModalSheet(
     gesturesEnabled: Boolean = true,
     shouldDismissOnBackPress: Boolean = true,
     fillHeight: Boolean = false,
+    embedded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (embedded) {
+        Column(Modifier.fillMaxWidth(), content = content)
+        return
+    }
     val bg = glassSheetBackground()
     val c = LocalAppColors.current
     ModalBottomSheet(

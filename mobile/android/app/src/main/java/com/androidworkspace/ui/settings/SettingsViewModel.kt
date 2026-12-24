@@ -1467,12 +1467,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun connectMarketplacePlugin(entry: com.androidworkspace.runtime.MarketplacePluginEntry) {
+    fun connectMarketplacePlugin(
+        entry: com.androidworkspace.runtime.MarketplacePluginEntry,
+        gmailClient: com.androidworkspace.runtime.GmailOAuthClient? = null,
+    ) {
         val isInstalled = _plugins.value.any { it.name.equals(entry.id, ignoreCase = true) }
         pluginAuthManager.startConnect(
             scope = viewModelScope,
             entry = entry,
             isAlreadyInstalled = isInstalled,
+            gmailClient = gmailClient,
             onRefreshNeeded = { loadPlugins(clearStatus = false) }
         )
     }

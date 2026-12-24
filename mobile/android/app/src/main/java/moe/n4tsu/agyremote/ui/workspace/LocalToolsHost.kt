@@ -8,11 +8,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.AnimatedContent
+import moe.n4tsu.agyremote.ui.sheets.pageMotion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -375,14 +372,20 @@ fun LocalToolsOverlay(
 
     val currentWorkspace = vm.currentFolder?.takeIf { vm.isLocalSelected && it.isNotBlank() } ?: activeWorkspace
 
-    // Full-screen tool overlays wrapped in AGY Remote's Liquid Glass shell.
-    AnimatedVisibility(
-        visible = activeScreen != null,
-        enter = fadeIn() + slideInVertically { it / 16 },
-        exit = fadeOut() + slideOutVertically { it / 16 },
-    ) {
-        val screen = activeScreen ?: return@AnimatedVisibility
-        BackHandler { onScreenChange(null) }
+    // Keep the outgoing screen composed until the reverse slide has finished.
+    AnimatedContent(
+        targetState = activeScreen,
+        transitionSpec = { pageMotion(targetState == null || (targetState == LocalToolScreen.MULTI_ENGINE &&
+            initialState in listOf(LocalToolScreen.CODEX_LOGIN, LocalToolScreen.OPENCODE_LOGIN))) },
+        label = "localTool",
+    ) { screen ->
+        if (screen == null) return@AnimatedContent
+        BackHandler(enabled = screen == activeScreen) {
+            onScreenChange(when (screen) {
+                LocalToolScreen.CODEX_LOGIN, LocalToolScreen.OPENCODE_LOGIN -> LocalToolScreen.MULTI_ENGINE
+                else -> null
+            })
+        }
         when (screen) {
             LocalToolScreen.TERMINAL -> GlassScreenShell(
                 title = stringResource(R.string.tool_terminal),
@@ -491,6 +494,7 @@ fun LocalToolsOverlay(
             ) {
                 MultiEngineScreen(
                     settingsViewModel = settingsVm,
+                    selectEngine = vm::selectLocalEngine,
                     embeddedInGlassShell = true,
                     onBack = {
                         vm.refreshLocalState()

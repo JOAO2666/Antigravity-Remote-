@@ -462,7 +462,7 @@ private fun SidebarFooter(vm: WorkspaceViewModel, onComputers: () -> Unit, onSet
         device == null -> null
         device.isLocal && status == DeviceStatus.CONNECTED -> {
             val version = vm.info?.agyVersion?.takeUnless { it.isBlank() || it == "not-installed" }
-            listOfNotNull(vm.appSettings.selectedEngine.value.displayName, version).joinToString(" · ")
+            listOfNotNull(vm.appSettings.selectedEngine.value.displayName, version, stringResource(R.string.live_latency)).joinToString(" · ")
         }
         status == DeviceStatus.CONNECTED -> {
             val v = vm.info?.agyVersion.orEmpty()

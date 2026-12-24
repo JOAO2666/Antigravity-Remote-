@@ -108,7 +108,8 @@ class OpenCodeStreamAdapter(private val context: Context) {
             prompt: String,
             sessionId: String? = null,
             model: String? = null,
-            effort: String? = null
+            effort: String? = null,
+            imagePaths: List<String> = emptyList()
         ): List<String> {
             val args = mutableListOf(
                 "/usr/local/bin/opencode",
@@ -123,6 +124,10 @@ class OpenCodeStreamAdapter(private val context: Context) {
             val effectiveModel = formatModelWithEffort(model, effort)
             if (effectiveModel.isNotEmpty()) {
                 args.addAll(listOf("--model", effectiveModel))
+            }
+            imagePaths.forEach { path ->
+                require(File(path).isAbsolute)
+                args.addAll(listOf("--file", path))
             }
             args.add("--")
             args.add(prompt)
@@ -430,7 +435,8 @@ class OpenCodeStreamAdapter(private val context: Context) {
         sessionId: String?,
         model: String,
         effort: String? = null,
-        workingDir: String
+        workingDir: String,
+        imagePaths: List<String> = emptyList()
     ): ProcessBuilder {
         val prootBin = ProotRunner.getProotBinary(context)
         if (!prootBin.exists() || !prootBin.canExecute()) {
@@ -444,7 +450,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
         val resolvedWorkDir = File(workingDir).let { dir ->
             if (dir.exists() && dir.isDirectory) dir.absolutePath else "/root"
         }
-        val runArgs = buildRunArgs(prompt = prompt, sessionId = sessionId, model = model, effort = effort)
+        val runArgs = buildRunArgs(prompt = prompt, sessionId = sessionId, model = model, effort = effort, imagePaths = imagePaths)
         val fullCommand = ProotRunner.buildProotArgs(
             context = context,
             alpineDir = alpineManager.alpineDir,
@@ -476,6 +482,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
         model: String = "",
         effort: String? = null,
         workingDir: String,
+        imagePaths: List<String> = emptyList(),
         onSessionId: (String) -> Unit = {},
         onTextDelta: (String) -> Unit = {},
         onReasoningDelta: (String) -> Unit = {},
@@ -498,7 +505,7 @@ class OpenCodeStreamAdapter(private val context: Context) {
 
         val effectiveModel = formatModelWithEffort(model, effort)
         logger.logProcess("OPENCODE_SPAWN", "Starting OpenCode turn (session=${sessionId ?: "<new>"}, model=${effectiveModel.ifBlank { "<default>" }})")
-        val pb = buildProotProcessBuilder(prompt = prompt, sessionId = sessionId, model = model, effort = effort, workingDir = workingDir)
+        val pb = buildProotProcessBuilder(prompt = prompt, sessionId = sessionId, model = model, effort = effort, workingDir = workingDir, imagePaths = imagePaths)
 
         val proc = pb.start()
         val turnControl = TurnControl(process = proc)

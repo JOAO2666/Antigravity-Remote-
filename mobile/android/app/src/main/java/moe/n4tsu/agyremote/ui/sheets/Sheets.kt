@@ -1,5 +1,7 @@
 package moe.n4tsu.agyremote.ui.sheets
 
+import com.androidworkspace.service.EngineType
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.CellTower
 import androidx.compose.material.icons.outlined.Dns
@@ -15,9 +17,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import android.content.ClipboardManager
-import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,7 +123,6 @@ import moe.n4tsu.agyremote.ui.theme.LocalAppColors
 import moe.n4tsu.agyremote.ui.workspace.ComposerState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 import java.time.Duration
 import java.time.OffsetDateTime
 import kotlin.math.roundToInt
@@ -301,7 +300,7 @@ fun UsageSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onDismiss
                 limits != null && limits.limits.isNotEmpty() -> {
                     Group(
                         inset = 20.dp,
-                        rows = limits.limits.map { l -> @Composable { LimitRow(l) } } +
+                        rows = limits.limits.sortedByDescending { it.group == vm.headerPlanLimit?.group }.map { l -> @Composable { LimitRow(l) } } +
                             listOfNotNull(limits.credits?.let { cr -> @Composable { SheetRow(stringResource(R.string.ai_credits), value = "%.2f".format(cr).trimEnd('0').trimEnd('.')) } }),
                     )
                     val footer = if (vm.isLocalSelected) {
@@ -425,7 +424,7 @@ private fun resetsIn(iso: String): String {
 private fun UsageBar(title: String, value: String, fraction: Float, tint: Color, caption: String?) {
     val c = LocalAppColors.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = AppType.sans(15f, color = c.onSurface), modifier = Modifier.weight(1f))
             Text(value, style = AppType.sans(15f, FontWeight.Medium, c.onSurface).copy(fontFeatureSettings = "tnum"))
         }
@@ -461,22 +460,21 @@ fun AddSheet(
     val context = LocalContext.current
     var page by remember { mutableStateOf("main") }
 
-    fun attachImage(bytes: ByteArray, name: String, mime: String) {
-        composer.attachments.add(Attachment("image", name, mime, Base64.encodeToString(bytes, Base64.NO_WRAP)))
+    val photoScope = rememberCoroutineScope()
+    fun attachPhoto(photo: Attachment) {
+        composer.attachments.add(photo)
         onDismiss()
     }
     fun attachUri(uri: Uri?) {
         uri ?: return
-        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-        if (!mime.startsWith("image/")) { vm.toast(context.getString(R.string.error_generic)); return }
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
-        attachImage(bytes, uri.lastPathSegment?.substringAfterLast('/') ?: "image", mime)
+        photoScope.launch {
+            val photo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { moe.n4tsu.agyremote.ui.workspace.readPhoto(context, uri) }.getOrNull()
+            }
+            if (photo == null) vm.toast(context.getString(R.string.cannot_read_photo)) else attachPhoto(photo)
+        }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
-        bmp ?: return@rememberLauncherForActivityResult
-        val out = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        attachImage(out.toByteArray(), "photo.jpg", "image/jpeg")
-    }
+    val camera = moe.n4tsu.agyremote.ui.workspace.rememberCapturePhoto(vm, ::attachPhoto)
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { attachUri(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachUri(it) }
 
@@ -491,11 +489,14 @@ fun AddSheet(
                 SheetBar(stringResource(R.string.add_to_agy), onDone = onDismiss)
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 24.dp).navigationBarsPadding()) {
                     TileGrid(listOf(
-                        AddAction(Icons.Filled.CameraAlt, R.string.camera) { camera.launch(null) },
+                        AddAction(Icons.Filled.CameraAlt, R.string.camera) { camera() },
                         AddAction(Icons.Filled.PhotoLibrary, R.string.photos) {
-                            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            runCatching { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                                .onFailure { vm.toast(context.getString(R.string.cannot_read_photo)) }
                         },
-                        AddAction(Icons.Filled.Folder, R.string.files) { files.launch("*/*") },
+                        AddAction(Icons.Filled.Folder, R.string.files) {
+                            runCatching { files.launch("image/*") }.onFailure { vm.toast(context.getString(R.string.cannot_read_photo)) }
+                        },
                         AddAction(Icons.Filled.ContentPaste, R.string.paste) {
                             moe.n4tsu.agyremote.ui.workspace.pasteFromClipboard(vm, context)
                             closeSheet()
@@ -728,19 +729,15 @@ fun ComputerPickerSheet(
     var code by remember { mutableStateOf("") }
     AppSheet(onDismiss) {
         val closeSheet = rememberCloseSheet(onDismiss)
-        Box(Modifier.fillMaxWidth()) {
-            SheetBar(stringResource(R.string.connectors), onDone = onDismiss)
-            moe.n4tsu.agyremote.ui.components.GlassCircleButton(40.dp, { vm.refreshActiveConnector() }, Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
-                contentDescription = stringResource(R.string.refresh)) {
-                Icon(Icons.Filled.Refresh, null, Modifier.size(19.dp), tint = c.onSurface)
-            }
-        }
+        SheetBar(stringResource(R.string.connectors), onDone = onDismiss, onRefresh = { vm.refreshActiveConnector() })
         Box {
         val hideThenSetup = LocalHideSheetThen.current
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp).navigationBarsPadding()) {
             SectionHeader(stringResource(R.string.local_section_title))
-            val localReady = remember { vm.isLocalRuntimeReady }
-            val localEngine = vm.appSettings.selectedEngine.value.displayName
+            val selectedEngine by vm.appSettings.selectedEngine.collectAsState()
+            var choosingEngine by remember { mutableStateOf(false) }
+            val localReady = remember(selectedEngine) { vm.isLocalRuntimeReady }
+            val localEngine = selectedEngine.displayName
             Group(buildList {
                 add {
                     SheetRow(
@@ -749,15 +746,7 @@ fun ComputerPickerSheet(
                         value = if (localReady) localEngine else stringResource(R.string.local_setup_needed),
                         titleColor = if (vm.isLocalSelected) c.primary else c.onSurface,
                         chevron = true,
-                        onClick = {
-                            vm.enableLocalMode(selectNow = true)
-                            if (!localReady && onOpenLocalSetup != null) {
-                                val run = { onDismiss(); onOpenLocalSetup() }
-                                hideThenSetup?.invoke(run) ?: run()
-                            } else {
-                                closeSheet()
-                            }
-                        },
+                        onClick = { choosingEngine = !choosingEngine },
                     )
                 }
                 if (onOpenLocalSetup != null) {
@@ -775,9 +764,38 @@ fun ComputerPickerSheet(
                     }
                 }
             })
-            if (vm.devices.isNotEmpty()) {
+            androidx.compose.animation.AnimatedVisibility(visible = choosingEngine) {
+                Column {
+                    SectionHeader(stringResource(R.string.tool_engines))
+                    Group(EngineType.entries.map { engine ->
+                        {
+                            val ready = remember(engine) { vm.localTransport.isEngineReady(engine) }
+                            val selected = selectedEngine == engine && vm.isLocalSelected
+                            SheetRow(
+                                title = engine.displayName,
+                                titleColor = if (selected) c.connectedGreen else c.onSurface,
+                                value = if (!ready) stringResource(R.string.local_setup_needed) else null,
+                                onClick = {
+                                    if (vm.selectLocalEngine(engine)) {
+                                        if (!ready && onOpenLocalSetup != null) {
+                                            val run = { onDismiss(); onOpenLocalSetup() }
+                                            hideThenSetup?.invoke(run) ?: run()
+                                        } else closeSheet()
+                                    }
+                                },
+                                trailing = {
+                                    if (selected) Icon(Icons.Filled.CheckCircle, null,
+                                        Modifier.padding(start = 6.dp).size(20.dp), tint = c.connectedGreen)
+                                }
+                            )
+                        }
+                    })
+                }
+            }
+            val remotes = vm.devices.filterNot { it.isLocal }
+            if (remotes.isNotEmpty()) {
                 SectionHeader(stringResource(R.string.connected_hosts))
-                Group(vm.devices.map { d ->
+                Group(remotes.map { d ->
                     {
                         val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
                         var confirming by remember { mutableStateOf(false) }
@@ -870,7 +888,7 @@ private fun HostRow(vm: WorkspaceViewModel, d: moe.n4tsu.agyremote.state.PairedD
             val details = listOf(d.hardwareModel, rt.agentVersion.takeIf { it.isNotEmpty() }?.let { "agy $it" }.orEmpty()).filter { it.isNotEmpty() }
             if (details.isNotEmpty()) Text(details.joinToString(" · "), style = AppType.sans(13f, color = c.onSurfaceVariant), maxLines = 1)
             val addr = if (d.id.length > 16) d.id.take(8) + "…" + d.id.takeLast(6) else d.id
-            Text(if (online) "${transportLabel(rt.transport)} · ${rt.latencyMs}ms" else addr, style = AppType.mono(11.5f, color = c.onSurfaceMuted), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(if (online && d.isLocal) stringResource(R.string.live_latency) else if (online) "${transportLabel(rt.transport)} · ${rt.latencyMs}ms" else addr, style = AppType.mono(11.5f, color = c.onSurfaceMuted), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
         if (current) Icon(Icons.Filled.CheckCircle, null, Modifier.size(22.dp), tint = c.primary)
     }

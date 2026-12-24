@@ -167,14 +167,10 @@ fun pasteFromClipboard(vm: WorkspaceViewModel, context: android.content.Context)
     val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
     val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
     val uri = item?.uri
-    val mime = uri?.let { context.contentResolver.getType(it) }
+    val mime = uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() }
     if (uri != null && mime?.startsWith("image/") == true) {
-        val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-        if (bytes != null) {
-            vm.addAttachment(Attachment("image", "pasted.jpg", mime, android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP), preview = bytes))
-            vm.toast(pasteText(context, "attached_image_from_clipboard", "Attached image from clipboard"))
-            return
-        }
+        vm.pastePhoto(uri)
+        return
     }
     val text = item?.coerceToText(context)?.toString()?.trim().orEmpty()
     if (text.isNotEmpty()) {

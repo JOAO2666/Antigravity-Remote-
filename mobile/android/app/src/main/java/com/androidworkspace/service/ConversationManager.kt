@@ -495,6 +495,7 @@ class ConversationManager internal constructor(private val homeDir: File, privat
                 ?.groupValues?.getOrNull(1)?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: raw
+            cleaned = com.androidworkspace.chat.withoutImageReferences(cleaned)
             cleaned = VOICE_INSTRUCTIONS_REGEX.replace(cleaned, "")
             cleaned = ADDITIONAL_METADATA_REGEX.replace(cleaned, "")
             cleaned = USER_SETTINGS_CHANGE_REGEX.replace(cleaned, "")

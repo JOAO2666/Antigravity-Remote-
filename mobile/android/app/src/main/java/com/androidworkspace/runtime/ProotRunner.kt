@@ -116,9 +116,11 @@ object ProotRunner {
             if (redactNext) {
                 redacted.add("[REDACTED]")
                 redactNext = false
-            } else if (arg == "-p" || arg == "--prompt" || arg == "--") {
+            } else if (arg == "-p" || arg == "--prompt" || arg == "--client-secret" || arg == "--") {
                 redacted.add(arg)
                 redactNext = true
+            } else if (arg.startsWith("--client-secret=")) {
+                redacted.add("--client-secret=[REDACTED]")
             } else if (arg.startsWith("-p=")) {
                 redacted.add("-p=[REDACTED]")
             } else if (arg.startsWith("--prompt=")) {

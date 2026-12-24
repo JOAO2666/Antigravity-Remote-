@@ -170,7 +170,7 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
     val scope = rememberCoroutineScope()
     val haze = remember { HazeState() }
     val composer = remember { ComposerState() }
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var sheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Sheet?>(null) }
     var toolScreen by remember { mutableStateOf<LocalToolScreen?>(null) }
     var toolSheet by remember { mutableStateOf<LocalToolSheet?>(null) }
     var liveVoiceSignal by remember { mutableStateOf(0) }
@@ -181,6 +181,7 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
             "todo" -> toolScreen = LocalToolScreen.TODO
             "local_setup" -> toolScreen = LocalToolScreen.LOCAL_SETUP
             "engines" -> toolScreen = LocalToolScreen.MULTI_ENGINE
+            "local_auth" -> toolSheet = LocalToolSheet.LOCAL_AUTH
             "diagnostics" -> toolScreen = LocalToolScreen.DIAGNOSTICS
             "full_local_settings" -> toolScreen = LocalToolScreen.FULL_LOCAL_SETTINGS
             "diff" -> toolSheet = LocalToolSheet.DIFF
@@ -453,6 +454,10 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
                         modifier = Modifier.align(Alignment.TopCenter).readableWidth().barEdgeFade(headerEdge, composerTop.takeIf { it > 0f }),
                         contentPadding = PaddingValues(top = statusTop + Metrics.HEADER_HEIGHT.dp + 18.dp, bottom = composerDp + 16.dp),
                         jumpBottom = composerDp, showJumpButton = true,
+                        onQuote = { reply ->
+                            vm.draft = moe.n4tsu.agyremote.ui.chat.quotedDraft(reply, vm.draft)
+                            composer.focusRequester.requestFocus()
+                        },
                         onDistance = { distance.floatValue = it },
                     )
                 }
@@ -596,7 +601,7 @@ private fun ChatCapsule(vm: WorkspaceViewModel, onSheet: (Sheet) -> Unit, onOpen
     val newChatLabel = stringResource(R.string.new_chat)
     fun startChat() { Haptics.light(ctx); vm.newChat(vm.currentFolder) }
     Row(Modifier.height(Metrics.HEADER_BUTTON.dp).glass(CircleShape), verticalAlignment = Alignment.CenterVertically) {
-        // The % of the tighter Gemini limit; always shown in local mode when connected so quota is reachable.
+        // The tightest limit for the selected model; always shown in local mode when connected so quota is reachable.
         if (vm.limits != null || vm.context != null || (vm.isLocalSelected && vm.status == DeviceStatus.CONNECTED)) Box(Modifier.size(40.dp, 42.dp), contentAlignment = Alignment.Center) {
             moe.n4tsu.agyremote.ui.components.PlanLimitGauge(vm.gaugePercent, { onSheet(Sheet.USAGE) }, stringResource(R.string.limit_gauge))
         }

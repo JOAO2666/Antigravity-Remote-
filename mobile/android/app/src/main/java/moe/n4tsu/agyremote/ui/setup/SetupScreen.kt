@@ -655,7 +655,7 @@ private fun ReadyPage(vm: WorkspaceViewModel) {
                         val parts = buildList {
                             if (device.hardwareModel.isNotEmpty()) add(device.hardwareModel)
                             vm.info?.agyVersion?.takeIf { it.isNotEmpty() }?.let { add("agy $it") }
-                            if (!failed) add(if (online) { if (vm.latencyMs > 0) stringResource(R.string.online_x_ms, vm.latencyMs) else stringResource(R.string.online) } else stringResource(R.string.connecting))
+                            if (!failed) add(if (online) { if (vm.isLocalSelected) stringResource(R.string.live_latency) else if (vm.latencyMs > 0) stringResource(R.string.online_x_ms, vm.latencyMs) else stringResource(R.string.online) } else stringResource(R.string.connecting))
                         }
                         Text(parts.joinToString(" · "), style = AppType.sans(13.5f, color = c.onSurfaceVariant))
                         if (failed) {

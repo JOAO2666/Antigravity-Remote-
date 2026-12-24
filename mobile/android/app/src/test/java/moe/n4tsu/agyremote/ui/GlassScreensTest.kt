@@ -226,7 +226,7 @@ class GlassScreensTest {
         compose.onNodeWithText("da Silva", substring = true).assertDoesNotExist()
         compose.onNodeWithText(title).assertDoesNotExist()
         capture("01-home")
-        val home = vm.folders.single { it.name == "Default Home" }
+        val home = vm.folders.single { it.name == "Chat principal" }
         compose.runOnIdle {
             if (!vm.folderIsOpen(home)) vm.toggleFolder(home)
             vm.showSidebar()
@@ -236,6 +236,12 @@ class GlassScreensTest {
         compose.onNodeWithText(title).performClick()
         await { vm.currentChatId == session.id && !vm.loadingChat }
         compose.onNodeWithText("Vamos começar.").assertIsDisplayed()
+        compose.runOnIdle { vm.draft = "Meu rascunho" }
+        compose.onNodeWithContentDescription("Citar").performClick()
+        compose.runOnIdle {
+            assertEquals("> Vamos começar.\n\nMeu rascunho", vm.draft)
+            vm.draft = ""
+        }
         compose.runOnIdle { vm.showSidebar() }
         val entry = hasText(title) and hasClickAction()
         compose.onNode(entry).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
@@ -282,12 +288,85 @@ class GlassScreensTest {
         compose.onNodeWithText("Ecossistema").performClick()
         compose.onNodeWithText("Ecossistema").assertIsDisplayed()
         capture("08-ecossistema")
+        compose.onNodeWithText("Plugins e Marketplaces").performClick()
+        compose.onNodeWithText("Google Drive").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        compose.onNodeWithText("Ecossistema").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        compose.onNodeWithText("Ajustes").assertIsDisplayed()
     }
 
     @Test fun pluginsMarketplace() {
         start { PluginsSheet(ViewModelProvider(compose.activity, ViewModelProvider.AndroidViewModelFactory(app))[SettingsViewModel::class.java]) {} }
         compose.onNodeWithText("Google Drive").assertIsDisplayed()
         capture("09-plugins-marketplace")
+    }
+
+    @Test fun gmailOffersDesktopAuthorizationWithoutStartingALogin() {
+        var imported = false
+        start(withWorkspace = false) {
+            com.androidworkspace.ui.settings.GmailLoginDialog(onDismiss = {}) { imported = true }
+        }
+        compose.onNodeWithText("Conectar Gmail").assertIsDisplayed()
+        compose.onNodeWithText("403 restricted_client", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Importar JSON").assertIsDisplayed()
+        compose.onNodeWithText("Permitir também enviar e alterar mensagens").performClick()
+        assertFalse(imported)
+    }
+
+    @Test fun cameraUsesTheManifestProviderAndDecodesRealPixels() {
+        val file = moe.n4tsu.agyremote.ui.workspace.cameraFile(app)
+        try {
+            val uri = moe.n4tsu.agyremote.ui.workspace.cameraUri(app, file)
+            assertEquals("content", uri.scheme)
+            assertEquals(app.packageName + ".fileprovider", uri.authority)
+            val bitmap = Bitmap.createBitmap(72, 64, Bitmap.Config.ARGB_8888)
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            val photo = moe.n4tsu.agyremote.ui.workspace.readPhoto(app, uri)
+            assertTrue(photo.isSendable)
+            assertEquals("image/jpeg", photo.mime)
+            assertFalse(photo.json().getString("data").isBlank())
+        } finally { file.delete() }
+    }
+
+    @Test fun connectorsKeepTitleClearAndSwitchModelsImmediately() {
+        start(EngineType.OPENCODE) {
+            moe.n4tsu.agyremote.ui.sheets.ComputerPickerSheet(vm, {}, {})
+        }
+        val title = compose.onNodeWithText("Conectores").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val done = compose.onNodeWithText("Concluído").fetchSemanticsNode().boundsInRoot
+        assertTrue(title.right < done.left)
+        compose.onNodeWithText("Este Dispositivo (Local)").performClick()
+        compose.onNodeWithText("Antigravity").assertIsDisplayed()
+        capture("10-conectores")
+        compose.onNodeWithText("Codex").performClick()
+        compose.runOnIdle {
+            assertEquals(EngineType.CODEX, vm.appSettings.selectedEngine.value)
+            assertTrue(vm.models.any { it.id == "gpt-5-codex" })
+            assertTrue(vm.availableEfforts.isEmpty())
+            vm.selectLocalEngine(EngineType.AGY)
+            assertFalse(vm.models.any { it.id.startsWith("opencode/") })
+            vm.selectLocalEngine(EngineType.OPENCODE)
+            assertEquals("opencode/big-pickle", vm.selectedModelId)
+            assertEquals("high", vm.selectedEffort?.id)
+        }
+        await { !vm.modelsLoading }
+        assertEquals("opencode/big-pickle", vm.selectedModelId)
+    }
+
+    @Test fun modeDragCommitsOnlyOnReleaseAndCancelIsSafe() {
+        val chosen = mutableListOf<String>()
+        val modes = listOf("default", "edit", "auto", "plan", "turbo").map {
+            moe.n4tsu.agyremote.net.Mode(it, it, null)
+        }
+        start(withWorkspace = false) {
+            moe.n4tsu.agyremote.ui.chat.ModePill(modes, "default", { chosen.add(it) }, Modifier.testTag("modes"))
+        }
+        val node = compose.onNodeWithTag("modes")
+        node.performTouchInput { down(centerLeft); moveTo(centerRight); cancel() }
+        compose.runOnIdle { assertTrue(chosen.isEmpty()) }
+        node.performTouchInput { down(centerLeft); moveTo(center); moveTo(centerRight); up() }
+        compose.runOnIdle { assertEquals(listOf("turbo"), chosen) }
     }
 
     @Test fun modalTitlesReserveSpaceForTheDoneAction() {

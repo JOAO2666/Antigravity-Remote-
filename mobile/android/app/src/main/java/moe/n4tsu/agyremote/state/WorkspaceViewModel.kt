@@ -125,7 +125,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun isDefaultLocalFolder(name: String?): Boolean =
-        name.isNullOrBlank() || name.equals("Default Home", ignoreCase = true) || name.equals("home", ignoreCase = true)
+        name.isNullOrBlank() || name == ctx.getString(R.string.main_chat) || name.equals("Default Home", ignoreCase = true) || name.equals("home", ignoreCase = true)
     fun refreshLocalAccountProfile(forceNetwork: Boolean = false) {
         viewModelScope.launch {
             val hasCreds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -260,6 +260,38 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { com.androidworkspace.service.AgySessionService.startService(ctx) }
         viewModelScope.launch { sync(local.id, full = true) }
     }
+    fun selectLocalEngine(engine: EngineType): Boolean {
+        if (localTransport.isGenerating && engine != appSettings.selectedEngine.value) {
+            toast(com.androidworkspace.ui.i18n.AppLocalization.tr(ctx,
+                "Wait for the current reply before switching engines.",
+                "Aguarde o fim da resposta para trocar de motor."))
+            return false
+        }
+        val wasLocal = isLocalSelected
+        if (!wasLocal || engine != appSettings.selectedEngine.value) {
+            startNewChat(null)
+            if (!wasLocal) setFolderPath(appSettings.activeWorkspace.value.ifBlank { null })
+        }
+        appSettings.setSelectedEngine(engine)
+        if (wasLocal) refreshLocalState() else enableLocalMode()
+        if (!wasLocal || visibleEngine != engine) showCachedLocalModels(engine)
+        else refreshModels(force = false)
+        return true
+    }
+
+    private var visibleEngine: EngineType? = null
+    private fun showCachedLocalModels(engine: EngineType) {
+        visibleEngine = engine
+        val cached = localTransport.cachedModels()
+        models = cached.models
+        modelsNeedsAuth = false
+        modelsError = null
+        setModel(cached.defaults.model?.takeIf { id -> models.any { it.id == id } } ?: models.firstOrNull()?.id)
+        setEffort(null)
+        validateEffort(cached.defaults.effort)
+        refreshModels(force = false)
+    }
+
     fun refreshLocalState() {
         refreshLocalAccountProfile()
         devices.firstOrNull { it.isLocal }?.let { d ->
@@ -397,6 +429,15 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         draftAttachments.add(a)
     }
 
+    fun pastePhoto(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val photo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { moe.n4tsu.agyremote.ui.workspace.readPhoto(ctx, uri) }.getOrNull()
+            }
+            if (photo == null) toast(ctx.getString(R.string.cannot_read_photo)) else addAttachment(photo)
+        }
+    }
+
     fun removeAttachment(a: Attachment) { Haptics.light(ctx); draftAttachments.removeAll { it.id == a.id } }
 
     /** Sends [draft] and [draftAttachments]; they are cleared only when the message goes out. */
@@ -524,8 +565,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     }.orEmpty()
 
     /** Header gauge: the tighter Gemini limit's remaining percent. */
-    val gaugePercent: Int? get() = limits?.tightestGemini?.remaining?.toInt()
-    val headerPlanLimit: Limit? get() = limits?.tightestGemini
+    val gaugePercent: Int? get() = headerPlanLimit?.remaining?.toInt()?.coerceIn(0, 100)
+    val headerPlanLimit: Limit? get() = limits?.forModel(selectedModelId, selectedModel?.name)
 
     private fun device(id: String?): PairedDevice? = id?.let { i -> devices.firstOrNull { it.id == i } }
     /** A chat on any paired computer (`chats` holds only the selected one's). */
@@ -588,6 +629,13 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     init {
         localizeStatusWords(localizedContext(app, appLanguage))
         normalizeLocalDeviceName()
+        viewModelScope.launch {
+            var previous = appSettings.selectedEngine.value
+            appSettings.selectedEngine.collect { engine ->
+                if (previous != engine && isLocalSelected && visibleEngine != engine) showCachedLocalModels(engine)
+                previous = engine
+            }
+        }
         localTransport.setListeners(
             onSetupNeeded = { viewModelScope.launch { localSetupRequested = true } },
             onAuthNeeded = { viewModelScope.launch { localAuthRequested = true } },
@@ -773,7 +821,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         if (ok) {
             openPendingLink()
             refreshOpenChat(deviceId)
-            if (announce) toast("${d.name} · ${runtime(deviceId).latencyMs}ms")
+            if (announce) toast("${d.name} · " + if (d.isLocal) ctx.getString(R.string.live_latency) else "${runtime(deviceId).latencyMs}ms")
         } else if (announce) {
             runtime(deviceId).error?.let(::toast)
         }
@@ -782,6 +830,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun performSync(deviceId: String, withInfo: Boolean, startSeq: Long): Boolean {
         val start = device(deviceId) ?: return false
+        val syncEngine = appSettings.selectedEngine.value
         val c = client(start)
         val began = System.currentTimeMillis()
         var info: ConnectorInfo? = null
@@ -796,7 +845,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             is Result.Ok -> r
             is Result.Err -> return if (startSeq != recoverySeq) false else syncFailed(deviceId, r.error)
         }
-        if (device(deviceId) == null) return false
+        if (device(deviceId) == null || (start.isLocal && syncEngine != appSettings.selectedEngine.value)) return false
         consecutiveFailures = 0
         failuresByDevice[deviceId] = 0
         val rt = runtime(deviceId)
@@ -1372,19 +1421,28 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     var modelsNeedsAuth by mutableStateOf(false); private set
     private var quotaDismissals by mutableStateOf(store.quotaDismissals)
 
+    private var modelRequest = 0L
+    private var loadingCatalog: Pair<String, EngineType?>? = null
+
     /** Refreshes available models from the active local engine or paired remote connector. */
     fun refreshModels(force: Boolean = true) {
         val d = selectedDevice ?: return
-        if (modelsLoading) return
+        val requestedEngine = appSettings.selectedEngine.value.takeIf { d.isLocal }
+        val catalog = d.id to requestedEngine
+        if (modelsLoading && loadingCatalog == catalog) return
+        val request = ++modelRequest
+        loadingCatalog = catalog
         modelsLoading = true
         if (force) modelsError = null
-        val requestedEngine = appSettings.selectedEngine.value
+        fun isCurrent() = request == modelRequest && d.id == selectedDevice?.id &&
+            (!d.isLocal || requestedEngine == appSettings.selectedEngine.value)
         viewModelScope.launch {
             try {
                 if (d.isLocal) {
-                    when (val r = client(d).models(force)) {
+                    val r = client(d).models(force)
+                    if (!isCurrent()) return@launch
+                    when (r) {
                         is Result.Ok -> {
-                            if (!isLocalSelected || requestedEngine != appSettings.selectedEngine.value) return@launch
                             modelsNeedsAuth = r.value.needsAuth
                             modelsError = r.value.error
                             if (r.value.models.isNotEmpty() && r.value.models != models) {
@@ -1405,6 +1463,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 } else {
                     val ok = sync(d.id, full = true)
+                    if (!isCurrent()) return@launch
                     if (!ok) {
                         modelsError = runtime(d.id).error
                     } else {
@@ -1413,7 +1472,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } finally {
-                modelsLoading = false
+                if (request == modelRequest) modelsLoading = false
             }
         }
     }
@@ -1506,7 +1565,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The tightest limit past a level (50/10/5 % left) it wasn't dismissed at. */
     val quotaNoticeLimit: Limit?
-        get() = limits?.limits.orEmpty().filter { l ->
+        get() = limits?.matchingLimits(selectedModelId, selectedModel?.name).orEmpty().filter { l ->
             val level = threshold(l) ?: return@filter false
             val at = dismissedLevel(l) ?: return@filter true
             level < at

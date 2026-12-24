@@ -14,11 +14,16 @@ class AndroidBrandTest {
             assertTrue(catalog.path, catalog.readText().contains("""<string name="app_name">AGY</string>"""))
         }
         resources.walkTopDown().filter { it.name.startsWith("strings") && it.extension == "xml" }.forEach {
-            assertFalse(it.path, it.readText().contains("AGY Remote", ignoreCase = true))
+            assertFalse(it.path, it.readLines().any { line ->
+                "name=\"app_credits\"" !in line && line.contains("AGY Remote", ignoreCase = true)
+            })
         }
         assertEquals("moe.n4tsu.agyremote", BuildConfig.APPLICATION_ID)
-        assertEquals("1.3.7", BuildConfig.VERSION_NAME)
-        assertEquals(12, BuildConfig.VERSION_CODE)
+        assertEquals("https://github.com/JOAO2666/Antigravity-Remote-", moe.n4tsu.agyremote.ui.sheets.REPO_URL)
+        val credits = File(resources, "values-pt-rBR/strings.xml").readLines().single { "name=\"app_credits\"" in it }
+        assertTrue("Android Workspace" in credits && "Antigravity AGY Remote" in credits)
+        assertEquals("1.3.8", BuildConfig.VERSION_NAME)
+        assertEquals(13, BuildConfig.VERSION_CODE)
         assertTrue(File("src/main/AndroidManifest.xml").readText().contains("""android:scheme="agy-rem""""))
     }
 

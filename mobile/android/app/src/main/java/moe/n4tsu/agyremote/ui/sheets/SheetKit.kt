@@ -134,20 +134,21 @@ fun rememberCloseSheet(fallback: () -> Unit): () -> Unit = LocalCloseSheet.curre
 fun <T> SheetPages(page: T, isRoot: (T) -> Boolean, content: @Composable ColumnScope.(T) -> Unit) {
     androidx.compose.animation.AnimatedContent(
         page,
-        transitionSpec = {
-            val pop = isRoot(targetState)
-            val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(350, easing = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.15f, 1f))
-            val fade = androidx.compose.animation.core.tween<Float>(300)
-            if (!pop) {
-                (androidx.compose.animation.slideInHorizontally(spec) { it } togetherWith
-                    (androidx.compose.animation.slideOutHorizontally(spec) { -it / 3 } + androidx.compose.animation.fadeOut(fade)))
-            } else {
-                ((androidx.compose.animation.slideInHorizontally(spec) { -it / 3 } + androidx.compose.animation.fadeIn(fade)) togetherWith
-                    androidx.compose.animation.slideOutHorizontally(spec) { it })
-            }.apply { targetContentZIndex = if (pop) 0f else 1f }
-        },
+        transitionSpec = { pageMotion(isRoot(targetState)) },
         label = "sheetPage",
     ) { p -> Column(Modifier.fillMaxWidth().background(SheetColors.background)) { content(p) } }
+}
+
+internal fun pageMotion(pop: Boolean): androidx.compose.animation.ContentTransform {
+    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(350, easing = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.15f, 1f))
+    val fade = androidx.compose.animation.core.tween<Float>(300)
+    return if (!pop) {
+        (androidx.compose.animation.slideInHorizontally(spec) { it } togetherWith
+            (androidx.compose.animation.slideOutHorizontally(spec) { -it / 3 } + androidx.compose.animation.fadeOut(fade)))
+    } else {
+        ((androidx.compose.animation.slideInHorizontally(spec) { -it / 3 } + androidx.compose.animation.fadeIn(fade)) togetherWith
+            androidx.compose.animation.slideOutHorizontally(spec) { it })
+    }.apply { targetContentZIndex = if (pop) 0f else 1f }
 }
 
 /** Sheet title bar: optional leading × or back (or refresh), centred title, optional trailing "Done". */
@@ -174,7 +175,7 @@ fun SheetBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when {
-            onBack != null -> GlassCircleButton(40.dp, onBack) {
+            onBack != null -> GlassCircleButton(40.dp, onBack, contentDescription = stringResource(R.string.navigate_back)) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(26.dp), tint = c.onSurface)
             }
             onClose != null -> GlassCircleButton(40.dp, onClose, contentDescription = stringResource(R.string.close)) {

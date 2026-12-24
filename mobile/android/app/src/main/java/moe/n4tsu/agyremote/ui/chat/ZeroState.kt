@@ -15,6 +15,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -86,9 +94,8 @@ fun ZeroStateView(
     val isPt = remember(context, vm.appLanguage) {
         com.androidworkspace.ui.i18n.AppLocalization.isPortuguese(context)
     }
-    val prompt = remember(vm.homePromptIndex, vm.userDisplayName, isPt) {
-        HomePrompts.resolve(vm.homePromptIndex, vm.userDisplayName, isPt)
-    }
+    val name = remember(vm.userDisplayName) { HomePrompts.formatShortDisplayName(vm.userDisplayName) }
+    val prompt = remember(vm.homePromptIndex, isPt) { HomePrompts.resolve(vm.homePromptIndex, null, isPt) }
     val greetingBrush = remember(c.isDark, c.connectedGreen) {
         androidx.compose.ui.graphics.Brush.linearGradient(
             if (c.isDark) {
@@ -106,49 +113,46 @@ fun ZeroStateView(
         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 40 },
         exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 40 },
     ) {
-        Column(
-            Modifier.clipToBounds().padding(start = 28.dp, end = 28.dp, bottom = bottomPad),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds().padding(horizontal = 20.dp)
+            .padding(bottom = bottomPad), contentAlignment = Alignment.Center) {
+            val compact = maxHeight.value < 155f * LocalDensity.current.fontScale
+            val maxSp = maxHeight.value / LocalDensity.current.fontScale
+            val titleSp = minOf(headlineSize, maxSp / 4.2f).coerceAtLeast(11f)
+            val nameSp = minOf(20f, titleSp * 0.89f)
             Column(
-                Modifier.graphicsLayer {
-                    val e = entered.value
-                    alpha = e
-                    translationY = (1f - e) * 14.dp.toPx()
+                Modifier.fillMaxWidth().graphicsLayer {
+                    alpha = entered.value
+                    translationY = (1f - entered.value) * 14.dp.toPx()
                 },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        androidx.compose.material.icons.Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = c.connectedGreen,
-                    )
-                    Text(
-                        text = prompt.greeting,
-                        style = AppType.sans(20f, FontWeight.Medium).copy(brush = greetingBrush),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 Text(
-                    text = prompt.headline,
-                    maxLines = if (keyboardUp) 2 else 4,
+                    text = prompt.headline, textAlign = TextAlign.Center,
+                    maxLines = if (keyboardUp || compact) 2 else 3,
                     overflow = TextOverflow.Ellipsis,
-                    style = AppType.sans(headlineSize, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
-                        lineHeight = androidx.compose.ui.unit.TextUnit(headlineLineHeight, androidx.compose.ui.unit.TextUnitType.Sp),
+                    style = AppType.sans(titleSp, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
+                        lineHeight = androidx.compose.ui.unit.TextUnit(minOf(headlineLineHeight, titleSp * 1.2f), androidx.compose.ui.unit.TextUnitType.Sp),
                         letterSpacing = androidx.compose.ui.unit.TextUnit(-0.4f, androidx.compose.ui.unit.TextUnitType.Sp),
                     ),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(androidx.compose.material.icons.Icons.Outlined.AutoAwesome, null,
+                        Modifier.size(if (compact) 14.dp else 18.dp), tint = c.connectedGreen)
+                    Text(
+                        text = name ?: prompt.greeting, textAlign = TextAlign.Center,
+                        style = AppType.sans(nameSp, FontWeight.Medium).copy(brush = greetingBrush),
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1.15f))
         }
     }
+}
+
+internal fun modeAt(x: Float, edges: IntArray, width: Int, rtl: Boolean): Int {
+    val logical = if (rtl) width - x else x
+    return edges.indexOfFirst { logical < it }.takeIf { it >= 0 } ?: edges.lastIndex
 }
 
 /**
@@ -159,10 +163,41 @@ fun ZeroStateView(
 @Composable
 fun ModePill(modes: List<Mode>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    // iOS: tap only (no drag, no stretch). The thumb is a matched-geometry slide: it moves from where
-    // it was to the selected chip's live bounds on the .pill spring (0.28 s, 0.84), while the chips
-    // resize on the same spring. Everything runs in the layout phase, so no per-frame recomposition.
-    val selectedIndex = modes.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    if (modes.isEmpty()) return
+    // Hit-test the measured labels, not five equal widths. Freeze boundaries under
+    // the pointer so the expanding active icon cannot oscillate between neighbours.
+    val ids = modes.map { it.id }
+    val bounds = remember(ids) { IntArray(ids.size) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val commit by rememberUpdatedState(onSelect)
+    val current by rememberUpdatedState(selected)
+    var preview by remember(ids) { mutableStateOf<Int?>(null) }
+    val selectedIndex = preview ?: ids.indexOf(selected).coerceAtLeast(0)
+    val stretch = animateFloatAsState(if (preview != null) 1.055f else 1f, Motion.segmented(), label = "modeStretch")
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val drag = Modifier.pointerInput(ids, rtl) {
+        var targets = bounds
+        fun update(x: Float) {
+            val next = modeAt(x, targets, size.width, rtl)
+            if (preview != next) {
+                if (preview != null) feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                preview = next
+            }
+        }
+        try {
+            detectHorizontalDragGestures(
+                onDragStart = { targets = bounds.copyOf(); update(it.x) },
+                onHorizontalDrag = { change, _ -> change.consume(); update(change.position.x) },
+                onDragCancel = { preview = null },
+                onDragEnd = {
+                    val chosen = preview?.let(ids::get)
+                    preview = null
+                    // In particular, do not enable Turbo just because a finger passes over it.
+                    if (chosen != null && chosen != current) commit(chosen)
+                },
+            )
+        } finally { preview = null }
+    }
     val progress = remember { Animatable(1f) }
     val from = remember { floatArrayOf(Float.NaN, 0f, 0f, 0f) } // start x, start w, last x, last w
     var shown by remember { mutableStateOf(selectedIndex) }
@@ -175,11 +210,11 @@ fun ModePill(modes: List<Mode>, selected: String, onSelect: (String) -> Unit, mo
     }
     val thumbFill = Color.Black.copy(alpha = 0.86f)
     Layout(
-        modifier = modifier.glass(CircleShape).padding(3.dp),
+        modifier = modifier.glass(CircleShape).padding(3.dp).then(drag),
         content = {
-            Box(Modifier.background(thumbFill, CircleShape))
-            modes.forEach { m ->
-                val on = m.id == selected
+            Box(Modifier.graphicsLayer { scaleX = stretch.value; scaleY = stretch.value }.background(thumbFill, CircleShape))
+            modes.forEachIndexed { index, m ->
+                val on = index == selectedIndex
                 // Read in layout / draw only, so the slide doesn't recompose the chips every frame.
                 val pad = animateDpAsState(if (on) 10.5.dp else 8.5.dp, Motion.segmented(), label = "pad")
                 val shownIcon = androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.segmented(), label = "icon")
@@ -212,22 +247,30 @@ fun ModePill(modes: List<Mode>, selected: String, onSelect: (String) -> Unit, mo
                 }
             }
         },
-    ) { measurables, _ ->
+    ) { measurables, constraints ->
         val gap = 1.5.dp.roundToPx()
         val chips = measurables.drop(1).map { it.measure(androidx.compose.ui.unit.Constraints()) }
         val xs = IntArray(chips.size)
         var x = 0
         chips.forEachIndexed { i, p -> xs[i] = x; x += p.width + (if (i < chips.lastIndex) gap else 0) }
+        val width = x.coerceIn(constraints.minWidth, constraints.maxWidth)
+        val scale = (width.toFloat() / x.coerceAtLeast(1)).coerceAtMost(1f)
+        val inset = (width - x * scale) / 2f
+        for (i in chips.indices) bounds[i] = (inset + (xs[i] + chips[i].width + gap / 2f) * scale).roundToInt()
         val h = chips.maxOfOrNull { it.height } ?: 0
         val sel = shown.coerceIn(0, (chips.size - 1).coerceAtLeast(0))
-        val tx = xs.getOrElse(sel) { 0 }.toFloat(); val tw = chips.getOrNull(sel)?.width?.toFloat() ?: 0f
+        val tx = inset + xs[sel] * scale; val tw = chips[sel].width * scale
         val t = progress.value
         val (cx, cw) = if (from[0].isNaN()) tx to tw else (from[0] + (tx - from[0]) * t) to (from[1] + (tw - from[1]) * t)
         from[2] = cx; from[3] = cw
         val thumb = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(cw.toInt().coerceAtLeast(0), h))
-        layout(x, h) {
+        layout(width, h) {
             thumb.placeRelative(cx.toInt(), 0)
-            chips.forEachIndexed { i, p -> p.placeRelative(xs[i], 0) }
+            chips.forEachIndexed { i, p ->
+                p.placeRelativeWithLayer((inset + xs[i] * scale - p.width * (1 - scale) / 2).roundToInt(), 0) {
+                    scaleX = scale
+                }
+            }
         }
     }
 }

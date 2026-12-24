@@ -84,6 +84,7 @@ fun MultiEngineScreen(
     onStartOpenCodeBrowserSignIn: () -> Unit = {},
     onStartCodexBrowserSignIn: () -> Unit = {},
     embeddedInGlassShell: Boolean = false,
+    selectEngine: (EngineType) -> Boolean = { settingsViewModel.selectEngine(it); true },
     modifier: Modifier = Modifier
 ) {
     val selectedEngine by settingsViewModel.selectedEngine.collectAsState()
@@ -157,8 +158,7 @@ fun MultiEngineScreen(
             },
             onApiKeyVerified = {
                 showCodexLoginScreen = false
-                settingsViewModel.selectEngine(EngineType.CODEX)
-                onSwitchToChatWithPill("Switched to Codex API")
+                if (selectEngine(EngineType.CODEX)) onSwitchToChatWithPill("Switched to Codex API")
             },
             modifier = modifier
         )
@@ -177,8 +177,7 @@ fun MultiEngineScreen(
             onInstallOpenCode = { settingsViewModel.installOpenCode() },
             onContinueAsGuest = {
                 showOpenCodeLoginScreen = false
-                settingsViewModel.selectEngine(EngineType.OPENCODE)
-                onSwitchToChatWithPill("Switched to OpenCode Guest mode")
+                if (selectEngine(EngineType.OPENCODE)) onSwitchToChatWithPill("Switched to OpenCode Guest mode")
             },
             onSaveApiKey = { providerId, apiKey, onResult ->
                 settingsViewModel.saveOpenCodeApiKey(providerId, apiKey, onResult)
@@ -191,8 +190,7 @@ fun MultiEngineScreen(
             },
             onBrowserAuthSuccess = {
                 showOpenCodeLoginScreen = false
-                settingsViewModel.selectEngine(EngineType.OPENCODE)
-                onSwitchToChatWithPill("Switched to OpenCode")
+                if (selectEngine(EngineType.OPENCODE)) onSwitchToChatWithPill("Switched to OpenCode")
             },
             onOpenTerminalAuth = {
                 showOpenCodeLoginScreen = false
@@ -225,22 +223,7 @@ fun MultiEngineScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
-                                        else MaterialTheme.colorScheme.primary
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_agya_logo),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            com.androidworkspace.ui.theme.AntigravityLogo(size = 32.dp)
                             Column {
                                 Text(
                                     text = com.androidworkspace.ui.i18n.t("AI Engines", "Motores IA"),
@@ -301,7 +284,7 @@ fun MultiEngineScreen(
                 },
                 openCodeModel = openCodeModel,
                 openCodeInstallState = openCodeInstallState,
-                onSelectEngine = { settingsViewModel.selectEngine(it) },
+                onSelectEngine = { selectEngine(it) },
                 onOpenAgyaAuth = onOpenAgyaAuth,
                 onOpenCodeModelChange = { settingsViewModel.setOpenCodeModel(it) },
                 onInstallOpenCode = {
@@ -357,8 +340,7 @@ fun MultiEngineScreen(
             onDismiss = { showPostInstallSheet = false },
             onChooseGuestMode = {
                 showPostInstallSheet = false
-                settingsViewModel.selectEngine(EngineType.OPENCODE)
-                onSwitchToChatWithPill("Switched to OpenCode Guest mode")
+                if (selectEngine(EngineType.OPENCODE)) onSwitchToChatWithPill("Switched to OpenCode Guest mode")
             },
             onChooseBrowserSignIn = {
                 showPostInstallSheet = false
@@ -369,8 +351,7 @@ fun MultiEngineScreen(
             },
             onApiKeyVerified = { providerDisplayName ->
                 showPostInstallSheet = false
-                settingsViewModel.selectEngine(EngineType.OPENCODE)
-                onSwitchToChatWithPill("Switched to OpenCode $providerDisplayName")
+                if (selectEngine(EngineType.OPENCODE)) onSwitchToChatWithPill("Switched to OpenCode $providerDisplayName")
             }
         )
     }

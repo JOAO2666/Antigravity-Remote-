@@ -2,7 +2,6 @@ package moe.n4tsu.agyremote.net
 
 import android.content.Context
 import android.os.Build
-import android.util.Base64
 import com.androidworkspace.chat.StreamJsonManager
 import com.androidworkspace.model.ChatMessage
 import com.androidworkspace.model.ChecklistStep
@@ -113,9 +112,13 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             openCodeInstallManager.isInstalled()
     }.getOrDefault(false)
 
-    fun isActiveEngineReady(): Boolean = runCatching {
+    val isGenerating: Boolean get() = streamManager.isGenerating.value
+
+    fun isActiveEngineReady(): Boolean = isEngineReady(appSettings.selectedEngine.value)
+
+    fun isEngineReady(engine: EngineType): Boolean = runCatching {
         val alpineOk = alpineManager.isInstalled()
-        val engineOk = when (appSettings.selectedEngine.value) {
+        val engineOk = when (engine) {
             EngineType.AGY -> glibcManager.isEngineInstalled()
             EngineType.CODEX -> codexInstallManager.isInstalled()
             EngineType.OPENCODE -> openCodeInstallManager.isInstalled()
@@ -209,7 +212,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                                 }
                             }
                         }
-                        EngineType.CODEX -> Unit
+                        EngineType.CODEX -> {
+                            codexCatalog = readCodexCatalog(File(alpineManager.alpineDir, "root/.codex/models_cache.json"))
+                        }
                     }
                     out.put("models", buildModelsJson(engine))
                     out.put("defaults", currentOptionsJson())
@@ -311,11 +316,17 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             appSettings.setActiveWorkspace(requestedFolder)
         }
 
-        val prompt = buildPromptWithAttachments(rawText, attachments)
+        val localPrompt = LocalPrompt(bootstrapper.homeDir,
+            AppLocalization.tr(appContext, "Describe the attached image.", "Descreva a imagem anexada."))
         val startedAtMs = System.currentTimeMillis()
         var observerJob: Job? = null
 
         return try {
+            val prompt = try {
+                localPrompt.prepare(rawText, attachments)
+            } catch (_: Exception) {
+                error(appContext.getString(moe.n4tsu.agyremote.R.string.cannot_read_photo))
+            }
             onEvent(
                 JSONObject()
                     .put("event", "transport.connected")
@@ -388,7 +399,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 emitChatIfKnown()
 
                 // Launch prompt send.
-                val sendResult = streamManager.sendUserPrompt(prompt)
+                val sendResult = streamManager.sendUserPrompt(prompt, imagePaths = localPrompt.imagePaths)
                 if (sendResult.isFailure) {
                     val err = sendResult.exceptionOrNull()?.message ?: "Failed to start local turn"
                     onEvent(
@@ -553,6 +564,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             )
             1
         } finally {
+            localPrompt.close()
             observerJob?.cancel()
             activeStreams.remove(requestId)
             streamCancelled.remove(requestId)
@@ -597,7 +609,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             EngineType.OPENCODE -> if (openCodeInstallManager.isInstalled()) {
                 streamScope.launch { runCatching { openCodeModelRepo.refreshModels(forceRefresh = false) } }
             }
-            EngineType.CODEX -> Unit
+            EngineType.CODEX -> codexCatalog = readCodexCatalog(File(alpineManager.alpineDir, "root/.codex/models_cache.json"))
         }
         val modelsArr = buildModelsJson(engine)
         val modesArr = JSONArray(
@@ -682,6 +694,12 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         else -> id.replaceFirstChar { it.uppercase() }
     }
 
+    internal fun cachedModels(): ModelsReply = ModelsReply.from(JSONObject()
+        .put("models", buildModelsJson(appSettings.selectedEngine.value))
+        .put("defaults", currentOptionsJson()))
+
+    @Volatile private var codexCatalog: List<Pair<String, String>> = emptyList()
+
     private fun buildModelsJson(engine: EngineType): JSONArray {
         // AGY encodes its tier in the model ID. Only OpenCode consumes #variant.
         val openCodeEfforts = JSONArray(AppSettings.VALID_OPENCODE_EFFORTS.map { id ->
@@ -719,13 +737,16 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 }
             }
             EngineType.CODEX -> {
-                val codexModels = listOf(
+                val codexModels = codexCatalog.ifEmpty { listOf(
                     "gpt-5-codex" to "GPT-5 Codex",
                     "o3" to "o3",
                     "o4-mini" to "o4-mini",
                     "gpt-4.1" to "GPT-4.1",
-                )
-                for ((id, name) in codexModels) {
+                ) }
+                val selected = appSettings.codexModel.value
+                val extra = if (selected.isNotBlank() && codexModels.none { it.first == selected })
+                    listOf(selected to selected) else emptyList()
+                for ((id, name) in codexModels + extra) {
                     arr.put(JSONObject().put("id", id).put("name", name).put("efforts", JSONArray()))
                 }
             }
@@ -1018,17 +1039,11 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         val arr = JSONArray()
         for (g in q.groups) {
             for ((idx, w) in g.windows.withIndex()) {
-                val windowName = when {
-                    w.windowName.contains("5h", true) || w.label.contains("5h", true) -> "five_hours"
-                    w.windowName.contains("week", true) || w.label.contains("week", true) -> "week"
-                    else -> "other"
-                }
-                val label = w.label.ifBlank {
-                    when (windowName) {
-                        "five_hours" -> AppLocalization.tr(appContext, "5 hours", "5 horas")
-                        "week" -> AppLocalization.tr(appContext, "Weekly", "Semanal")
-                        else -> w.windowName
-                    }
+                val windowName = quotaWindow(w.windowName, w.label)
+                val label = when (windowName) {
+                    "five_hours" -> AppLocalization.tr(appContext, "5 hours", "5 horas")
+                    "week" -> AppLocalization.tr(appContext, "Weekly", "Semanal")
+                    else -> w.label.ifBlank { w.windowName }
                 }
                 arr.put(
                     JSONObject()
@@ -1065,36 +1080,6 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         return out
     }
 
-    private fun buildPromptWithAttachments(text: String, attachments: JSONArray): String {
-        val sb = StringBuilder()
-        if (text.isNotBlank()) sb.append(text)
-        val cacheDir = File(appContext.cacheDir, "local_attachments").apply { mkdirs() }
-        for (i in 0 until attachments.length()) {
-            val a = attachments.optJSONObject(i) ?: continue
-            val kind = a.optString("kind")
-            if (kind == "image") {
-                val name = a.optString("name").ifBlank { "image_${UUID.randomUUID()}.png" }
-                val data = a.optString("data")
-                if (data.isNotBlank()) {
-                    runCatching {
-                        val bytes = Base64.decode(data, Base64.DEFAULT)
-                        val outFile = File(cacheDir, "${System.currentTimeMillis()}_$name")
-                        outFile.writeBytes(bytes)
-                        if (sb.isNotEmpty()) sb.append('\n')
-                        sb.append("![$name](${outFile.absolutePath})")
-                    }
-                }
-            } else {
-                val path = a.optString("path").ifBlank { a.optString("name") }
-                if (path.isNotBlank() && !sb.contains("@$path")) {
-                    if (sb.isNotEmpty()) sb.append('\n')
-                    sb.append("@$path")
-                }
-            }
-        }
-        return sb.toString()
-    }
-
     private fun detectFolderKind(dir: File): Any = when {
         File(dir, "Package.swift").exists() -> "swift"
         File(dir, "Cargo.toml").exists() -> "rust"
@@ -1128,5 +1113,27 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             relayAllowed = false,
             osVersion = "Android ${Build.VERSION.RELEASE}",
         )
+    }
+}
+
+/** Codex populates this catalog during login and normal CLI usage. Never start a paid turn to probe models. */
+internal fun readCodexCatalog(file: File): List<Pair<String, String>> = runCatching {
+    if (!file.isFile || file.length() !in 1..4_194_304 || java.nio.file.Files.isSymbolicLink(file.toPath())) return emptyList()
+    val entries = JSONObject(file.readText()).getJSONArray("models")
+    (0 until entries.length()).mapNotNull { index ->
+        val obj = entries.optJSONObject(index) ?: return@mapNotNull null
+        if (obj.optString("visibility", "list") != "list") return@mapNotNull null
+        val id = obj.optString("slug")
+        if (!id.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}"))) return@mapNotNull null
+        id to obj.optString("display_name").ifBlank { id }
+    }.distinctBy { it.first }
+}.getOrDefault(emptyList())
+
+internal fun quotaWindow(name: String, label: String): String {
+    val text = "$name $label".lowercase().replace('_', ' ').replace('-', ' ')
+    return when {
+        listOf("5h", "5 h", "five hour").any(text::contains) -> "five_hours"
+        "week" in text || "seman" in text -> "week"
+        else -> "other"
     }
 }

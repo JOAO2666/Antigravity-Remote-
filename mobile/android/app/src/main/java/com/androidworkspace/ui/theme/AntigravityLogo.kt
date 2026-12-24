@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import moe.n4tsu.agyremote.R
 
 /**
- * Android Workspace brand symbol composable with dark surface styling.
+ * Use the same artwork and background as the adaptive launcher icon.
  */
 @Composable
 fun AntigravityLogo(
@@ -29,16 +28,13 @@ fun AntigravityLogo(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.28f))
-            .background(
-                if (isDark) MaterialTheme.colorScheme.surfaceContainerLowest
-                else MaterialTheme.colorScheme.primary
-            ),
+            .background(androidx.compose.ui.graphics.Color.White),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_agya_logo),
+            painter = painterResource(id = R.drawable.ic_launcher_art),
             contentDescription = contentDescription,
-            modifier = Modifier.size(size * 0.78f)
+            modifier = Modifier.size(size)
         )
     }
 }

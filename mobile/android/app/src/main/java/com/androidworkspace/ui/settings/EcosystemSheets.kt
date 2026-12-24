@@ -115,6 +115,7 @@ import kotlinx.coroutines.launch
 fun McpServersSheet(
     settingsViewModel: SettingsViewModel,
     onOpenTerminalFallback: () -> Unit = {},
+    embedded: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -135,6 +136,7 @@ fun McpServersSheet(
     }
 
     moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        embedded = embedded,
         onDismiss = onDismiss,
         sheetState = sheetState,
     ) {
@@ -150,6 +152,7 @@ fun McpServersSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             moe.n4tsu.agyremote.ui.components.GlassModalHeader(
+                pageBack = if (embedded) onDismiss else null,
                 title = t("MCP Servers", "Servidores MCP"),
                 subtitle = t(
                     "${targetEngine.displayName} • Model Context Protocol tools",
@@ -644,6 +647,7 @@ private fun AddMcpServerDialog(
 fun PluginsSheet(
     settingsViewModel: SettingsViewModel,
     onOpenTerminalFallback: () -> Unit = {},
+    embedded: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -663,6 +667,20 @@ fun PluginsSheet(
     var installTarget by remember { mutableStateOf("") }
     var lastConnectEntry by remember { mutableStateOf<MarketplacePluginEntry?>(null) }
 
+    var showGmail by remember { mutableStateOf(false) }
+
+    fun connect(entry: MarketplacePluginEntry) {
+        lastConnectEntry = entry
+        if (entry.id == "gmail") showGmail = true else settingsViewModel.connectMarketplacePlugin(entry)
+    }
+
+    if (showGmail) {
+        GmailLoginDialog(onDismiss = { showGmail = false }) { client ->
+            showGmail = false
+            lastConnectEntry?.let { settingsViewModel.connectMarketplacePlugin(it, client) }
+        }
+    }
+
     val installedById = remember(plugins) {
         plugins.associateBy { it.name.lowercase() }
     }
@@ -675,6 +693,7 @@ fun PluginsSheet(
     }
 
     moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        embedded = embedded,
         onDismiss = onDismiss,
         sheetState = sheetState,
     ) {
@@ -690,6 +709,7 @@ fun PluginsSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             moe.n4tsu.agyremote.ui.components.GlassModalHeader(
+                pageBack = if (embedded) onDismiss else null,
                 title = t("Plugins & Marketplaces", "Plugins e Marketplaces"),
                 subtitle = t("Google, GitHub & MCP", "Google, GitHub e MCP"),
                 onDone = onDismiss,
@@ -812,8 +832,7 @@ fun PluginsSheet(
                                 isConnected = isConnected,
                                 isBusy = actionInProgress || pluginAuthPhase !is PluginAuthPhase.Idle,
                                 onConnect = {
-                                    lastConnectEntry = entry
-                                    settingsViewModel.connectMarketplacePlugin(entry)
+                                    connect(entry)
                                 },
                                 onInstall = {
                                     settingsViewModel.installPlugin(entry.installTarget)
@@ -1038,8 +1057,8 @@ fun PluginsSheet(
                                             if (isConnected) {
                                                 OutlinedButton(
                                                     onClick = {
-                                                        lastConnectEntry = catalogEntry
-                                                        settingsViewModel.connectInstalledPlugin(plugin)
+                                                        if (catalogEntry != null) connect(catalogEntry)
+                                                        else settingsViewModel.connectInstalledPlugin(plugin)
                                                     },
                                                     enabled = !actionInProgress && pluginAuthPhase is PluginAuthPhase.Idle,
                                                     modifier = Modifier.defaultMinSize(minHeight = 44.dp)
@@ -1051,8 +1070,8 @@ fun PluginsSheet(
                                             } else {
                                                 Button(
                                                     onClick = {
-                                                        lastConnectEntry = catalogEntry
-                                                        settingsViewModel.connectInstalledPlugin(plugin)
+                                                        if (catalogEntry != null) connect(catalogEntry)
+                                                        else settingsViewModel.connectInstalledPlugin(plugin)
                                                     },
                                                     enabled = !actionInProgress && pluginAuthPhase is PluginAuthPhase.Idle,
                                                     modifier = Modifier.defaultMinSize(minHeight = 44.dp)
@@ -1090,7 +1109,7 @@ fun PluginsSheet(
             phase = pluginAuthPhase,
             onSubmitCode = { code -> settingsViewModel.submitPluginAuthCode(code) },
             onRetry = lastConnectEntry?.let { entry ->
-                { settingsViewModel.connectMarketplacePlugin(entry) }
+                { settingsViewModel.dismissPluginAuth(); connect(entry) }
             },
             onOpenTerminalFallback = onOpenTerminalFallback,
             onDismiss = { settingsViewModel.dismissPluginAuth() },
@@ -1302,6 +1321,7 @@ private fun MarketplacePluginCard(
 @Composable
 fun EcosystemConfigSheet(
     settingsViewModel: SettingsViewModel,
+    embedded: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1326,6 +1346,7 @@ fun EcosystemConfigSheet(
     }
 
     moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+        embedded = embedded,
         onDismiss = onDismiss,
         sheetState = sheetState,
     ) {
@@ -1341,6 +1362,7 @@ fun EcosystemConfigSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             moe.n4tsu.agyremote.ui.components.GlassModalHeader(
+                pageBack = if (embedded) onDismiss else null,
                 title = editingItem?.name ?: t("Skills, Rules & Hooks", "Skills, Regras e Hooks"),
                 subtitle = editingItem?.let { "${it.scope} • ${it.category.name} • ${it.compatibilityLabel}" }
                     ?: t(

@@ -1,6 +1,6 @@
 # AGY para Android
 
-O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A versão 1.3.7 usa `versionCode = 12`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK é destinado a dispositivos `arm64-v8a`.
+O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A versão 1.3.8 usa `versionCode = 13`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK é destinado a dispositivos `arm64-v8a`.
 
 ## Preparar o ambiente
 
@@ -61,9 +61,12 @@ Compare os certificados antes de usar `adb install -r AGY-assinado.apk`. Em inst
 - `PluginCliCache` verifica ELF64, arquitetura AArch64, segmentos, ausência de `PT_INTERP` e SHA-256. Uma versão posterior de um launcher oficial precisa passar pela validação antes de substituir o build de referência. `PluginCredentials` separa os registros OAuth por plugin.
 - `SheetKit.kt` e `GlassSurfaceKit.kt` reservam espaço para os títulos e as ações. `Sheets.kt` adapta a grade do menu `+` à largura e à escala da fonte. `ZeroState.kt` e `HomePrompts.kt` mantêm a saudação na região acima do teclado.
 
+- `LocalPrompt` mantém cópias temporárias no diretório privado visível ao PRoot e as remove no fim do turno. OpenCode recebe `--file` e Codex recebe `--image`, inclusive na retomada da sessão. No Antigravity, `PhotoPrompt` inclui a referência apenas no texto enviado à CLI.
+- `GmailOAuthClient` lê o JSON de um cliente OAuth para computador e limita o pedido de acesso à opção selecionada. As credenciais não são gravadas nas preferências do AGY. A CLI é responsável pela sessão OAuth.
+
 ## Capturas de tela
 
-Os testes de interface usam o renderizador nativo do Robolectric e `PixelCopy` nas janelas do Android, com recursos em `pt-BR` e dados locais de exemplo. Gere as nove imagens em uma pasta de revisão antes de atualizar [docs/screenshots](../../docs/screenshots).
+Os testes de interface usam o renderizador nativo do Robolectric e `PixelCopy` nas janelas do Android, com recursos em `pt-BR` e dados locais de exemplo. Gere as dez imagens em uma pasta de revisão antes de atualizar [docs/screenshots](../../docs/screenshots).
 
 ```sh
 AGY_SCREENSHOT_DIR="$PWD/build/screenshots" \

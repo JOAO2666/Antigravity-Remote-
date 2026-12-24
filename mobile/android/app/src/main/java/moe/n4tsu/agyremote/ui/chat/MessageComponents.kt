@@ -54,7 +54,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TripOrigin
 import androidx.compose.material.icons.outlined.WebAsset
@@ -618,9 +618,9 @@ private fun DiffBox(before: String, after: String) {
     }
 }
 
-/** Copy, share, retry — muted icons under a finished reply. */
+/** Copy, quote, retry — muted icons under a finished reply. */
 @Composable
-fun MessageActions(text: String, onRetry: () -> Unit) {
+fun MessageActions(text: String, onQuote: (String) -> Unit, onRetry: () -> Unit) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1400); copied = false } }
@@ -629,8 +629,9 @@ fun MessageActions(text: String, onRetry: () -> Unit) {
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("reply", text))
             Haptics.success(context); copied = true
         }
-        ActionIcon(Icons.Outlined.Share, stringResource(R.string.share)) {
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        ActionIcon(Icons.Outlined.FormatQuote, stringResource(R.string.quote_message)) {
+            Haptics.selection(context)
+            onQuote(text)
         }
         ActionIcon(Icons.Outlined.Refresh, stringResource(R.string.retry), onRetry)
     }

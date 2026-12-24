@@ -3,7 +3,7 @@
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
 ![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.7%20%C2%B7%2012-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.3.8%20%C2%B7%2013-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
@@ -16,19 +16,20 @@
 
 O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
 
-## O que mudou no Android 1.3.7
+## O que mudou no Android 1.3.8
 
-- **AGY no ícone e na interface.** O pacote `moe.n4tsu.agyremote` e os links `agy-rem://` foram mantidos.
-- **Menu `+`.** Os oito atalhos de ferramentas usam quatro colunas em uma tela de 360 dp com fonte padrão. Em larguras menores ou com texto ampliado, a grade passa a duas colunas. Os nomes completos continuam disponíveis para leitores de tela.
-- **Histórico por projeto.** Depois de um turno do OpenCode ou do Codex, a primeira pergunta dá título à conversa. Abra o menu lateral e toque em **Default Home** ou na pasta usada para trabalhar. Toque no título para continuar a sessão. Mantenha o título pressionado para salvar em Markdown ou excluir a cópia local.
-- **Esforço do OpenCode.** Escolha o modelo e abra **Esforço**. O cabeçalho e o menu lateral mostram a preferência salva. O seletor do Antigravity continua usando o nível que já faz parte do ID do modelo.
-- **Plugins.** O app verifica a arquitetura e a integridade das CLIs, recupera o cache danificado e diferencia credenciais vencidas, falhas de execução e problemas de rede.
+- **Troca de motor.** Em **Conectores → Este Dispositivo (Local)**, escolha Antigravity, OpenCode ou Codex. O AGY mostra o catálogo salvo e o atualiza em segundo plano. Conclua a configuração se o motor ainda não estiver instalado.
+- **Câmera e fotos.** O app solicita permissão e abre a câmera com um destino privado. Redimensiona a foto para até 1.600 pixels no lado maior e remove os metadados EXIF. OpenCode e Codex recebem o anexo pela opção nativa da CLI. No Antigravity local, o app solicita a leitura da cópia temporária com a ferramenta `view_file`. A análise depende dos recursos do motor e do modelo.
+- **Modos e citação.** Toque ou deslize entre os cinco modos. A escolha entra em vigor ao soltar o dedo. **Citar** leva a resposta ao campo de mensagem e preserva o rascunho. A conversa completa continua disponível para exportação em Markdown.
+- **Cotas.** O indicador usa o menor saldo entre as janelas da família selecionada. Por exemplo, se o Sonnet tiver 38% no limite semanal e 94% em cinco horas, o topo mostrará 38%, mesmo com o Gemini em 0%.
+- **Interface.** A frase inicial e o nome ficam em linhas separadas. O histórico sem projeto se chama **Chat principal** e a conexão local mostra **Ao vivo**. Ecossistema usa a navegação lateral de Ajustes. A configuração local e a Voz ao Vivo usam o ícone do AGY.
+- **Gmail.** O login aceita um cliente OAuth próprio. Veja [como configurar as permissões](#gmail-e-erro-403-restricted_client).
 
 ## Interface
 
 | Início | Menu `+` | Histórico no menu lateral |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/01-home.png" width="250" alt="Tela inicial do AGY com saudação curta, modelo e esforço" /> | <img src="docs/screenshots/02-adicionar.png" width="250" alt="Menu Adicionar ao AGY com atalhos de ferramentas em duas fileiras alinhadas" /> | <img src="docs/screenshots/06-historico.png" width="250" alt="Conversa do OpenCode em Default Home com o título da primeira pergunta" /> |
+| <img src="docs/screenshots/01-home.png" width="250" alt="Tela inicial do AGY com saudação curta, modelo e esforço" /> | <img src="docs/screenshots/02-adicionar.png" width="250" alt="Menu Adicionar ao AGY com atalhos de ferramentas em duas fileiras alinhadas" /> | <img src="docs/screenshots/06-historico.png" width="250" alt="Conversa do OpenCode em Chat principal com o título da primeira pergunta" /> |
 
 | Antigravity CLI | OpenCode | Esforço do OpenCode |
 | :---: | :---: | :---: |
@@ -38,7 +39,9 @@ O modo local dispensa um computador ligado. Downloads, login e chamadas a modelo
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/07-ajustes.png" width="250" alt="Ajustes do dispositivo local" /> | <img src="docs/screenshots/08-ecossistema.png" width="250" alt="Acesso a servidores MCP, plugins, regras e motores" /> | <img src="docs/screenshots/09-plugins-marketplace.png" width="250" alt="Marketplace com os plugins do Google Drive e Google Docs" /> |
 
-As nove imagens mostram os componentes Compose do app em português do Brasil, com tema escuro Liquid Glass, a 360 × 800 dp. Os [testes de interface](mobile/android/README.md#capturas-de-tela) renderizam as janelas com Robolectric e gráficos nativos do Android 15. Os nomes, o catálogo e as conversas são dados de demonstração. Os PNGs completos têm 1080 × 2400 pixels.
+<img src="docs/screenshots/10-conectores.png" width="250" alt="Conectores com o seletor local de Antigravity, OpenCode e Codex" />
+
+As dez imagens mostram os componentes Compose do app em português do Brasil, com tema escuro Liquid Glass, a 360 × 800 dp. Os [testes de interface](mobile/android/README.md#capturas-de-tela) renderizam as janelas com Robolectric e gráficos nativos do Android 15. Os nomes, o catálogo e as conversas são dados de demonstração. Os PNGs completos têm 1080 × 2400 pixels.
 
 ## Motores e histórico local
 
@@ -67,6 +70,17 @@ Em **Ajustes → Ecossistema**, configure os servidores MCP, os plugins, as regr
 | Canva, Vercel, Figma, Notion, Linear, Stripe, Supabase, Dropbox, Sentry, Trello, Zapier, Netlify e Firecrawl | Autorização MCP de cada servidor no Antigravity. Uma credencial de outro servidor não confirma a conexão do plugin escolhido. |
 
 Se a autorização expirar sem possibilidade de renovação, reconecte o plugin. Se o Android negar a execução, confira o ambiente local e repare o PRoot. A linha final `libproot.so --help` costuma aparecer depois da causa do erro. O app prioriza o diagnóstico anterior a ela.
+
+### Gmail e erro 403 restricted_client
+
+Se a página do Google listar permissões não registradas, o cliente usado no login não está autorizado a pedi-las. Reinstalar o Alpine ou o PRoot não resolve esse bloqueio.
+
+1. No seu projeto do Google Cloud, [ative a API Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com). Configure a tela de consentimento e os escopos em **Acesso a dados**. Se o projeto estiver em teste, inclua sua conta em **Público-alvo → Usuários de teste**.
+2. Em [Clientes](https://console.cloud.google.com/auth/clients), crie um cliente OAuth do tipo **Aplicativo para computador** e baixe o JSON.
+3. Em **Ajustes → Ecossistema → Plugins e Marketplaces → Gmail → Conectar**, toque em **Importar JSON**. O padrão pede apenas `gmail.readonly`. Para ler, enviar e alterar mensagens, marque a opção adicional antes de importar. Nesse caso a CLI pede `gmail.modify`.
+4. Confira a conta e as permissões no navegador. A autorização depende das regras do Google e da sua organização. Use o cliente padrão somente se ele já tiver acesso aos escopos necessários.
+
+Mantenha o JSON privado. O AGY o lê para iniciar o login e a CLI gerencia a sessão no ambiente local. Nunca anexe esse arquivo, códigos de autorização ou tokens a uma issue. Consulte a [referência de escopos do Gmail](https://developers.google.com/workspace/gmail/api/auth/scopes).
 
 ## Pareamento com o computador
 
@@ -158,5 +172,9 @@ open mobile/ios/AntigravityRemote.xcodeproj
 ```
 
 </details>
+
+## Créditos
+
+O AGY foi inspirado no Android Workspace e no Antigravity AGY Remote. As referências para os gestos e as transições são o [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt) e o [Jetsnack](https://github.com/android/compose-samples/blob/main/Jetsnack/app/src/main/java/com/example/jetsnack/ui/home/Home.kt), ambos de código aberto.
 
 O código do AGY é distribuído sob a [AGPL-3.0](LICENSE). Os componentes de terceiros mantêm as respectivas licenças.
