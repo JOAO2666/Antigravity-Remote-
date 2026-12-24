@@ -1,5 +1,0 @@
-# ninja log v5
-0	141	1797970223122749966	CMakeFiles/pty_jni.dir/pty_jni.c.o	23cf4913db120b67
-0	164	1797970223146751381	CMakeFiles/proot_bridge.dir/proot_bridge.c.o	cf123c7ea68ad837
-141	175	1797970223158752089	/home/antigravity/JOAO2666/Antigravity-Remote-/mobile/android/app/build/intermediates/cxx/RelWithDebInfo/5a512y72/obj/arm64-v8a/libpty_jni.so	21ac2c8c98472520
-164	193	1797970223176003798	/home/antigravity/JOAO2666/Antigravity-Remote-/mobile/android/app/build/intermediates/cxx/RelWithDebInfo/5a512y72/obj/arm64-v8a/libproot_bridge.so	39bd3177c5513fa
