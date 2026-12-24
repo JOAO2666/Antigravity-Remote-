@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -100,6 +101,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -135,7 +139,7 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onD
     LaunchedEffect(Unit) { vm.refreshModels(true) }
     val primary = vm.models.take(4).toMutableList().apply { vm.selectedModel?.let { if (it !in this) add(it) } }
     val more = vm.models.filterNot { it in primary }
-    AppSheet(onDismiss) {
+    AppSheet(onDismiss, fitContent = vm.isLocalSelected) {
         val closeSheet = rememberCloseSheet(onDismiss)
         val hideThen = LocalHideSheetThen.current
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
@@ -198,7 +202,7 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onD
                     if (primary.isNotEmpty()) {
                         Group(primary.map { m -> { CheckRow(m.name, m.id == vm.selectedModel?.id) { vm.selectModel(m); closeSheet() } } }, inset = 20.dp)
                     }
-                    if (!vm.selectedModel?.efforts.isNullOrEmpty()) {
+                    if (vm.availableEfforts.isNotEmpty()) {
                         Group(listOf { SheetRow(stringResource(R.string.effort), value = vm.selectedEffort?.name, chevron = true, onClick = { page = "effort" }) })
                     }
                     if (more.isNotEmpty()) Group(listOf { SheetRow(stringResource(R.string.more_models), chevron = true, onClick = { page = "more" }) })
@@ -206,8 +210,8 @@ fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onD
             }
             "effort" -> {
                 SheetBar(stringResource(R.string.effort), onBack = { page = "main" })
-                Column(Modifier.padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding()) {
-                    Group(vm.selectedModel?.efforts.orEmpty().map { e -> { CheckRow(e.name, e.id == vm.selectedEffort?.id) { vm.selectEffort(e.id) } } }, inset = 20.dp)
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding()) {
+                    Group(vm.availableEfforts.map { e -> { CheckRow(e.name, e.id == vm.selectedEffort?.id) { vm.selectEffort(e.id) } } }, inset = 20.dp)
                     SectionFooter(stringResource(R.string.higher_effort_means_more_thorough_responses_but))
                 }
             }
@@ -476,7 +480,7 @@ fun AddSheet(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { attachUri(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachUri(it) }
 
-    AppSheet(onDismiss, large = false) {
+    AppSheet(onDismiss, large = onOpenTool != null) {
         val closeSheet = rememberCloseSheet(onDismiss)
         val hideThenTool = LocalHideSheetThen.current
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
@@ -486,43 +490,40 @@ fun AddSheet(
             else -> {
                 SheetBar(stringResource(R.string.add_to_agy), onDone = onDismiss)
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 24.dp).navigationBarsPadding()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Tile(Icons.Filled.CameraAlt, c.primary, stringResource(R.string.camera), Modifier.weight(1f)) { camera.launch(null) }
-                        Tile(Icons.Filled.PhotoLibrary, c.ramp[2], stringResource(R.string.photos), Modifier.weight(1f)) {
+                    TileGrid(listOf(
+                        AddAction(Icons.Filled.CameraAlt, R.string.camera) { camera.launch(null) },
+                        AddAction(Icons.Filled.PhotoLibrary, R.string.photos) {
                             photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }
-                        Tile(Icons.Filled.Folder, c.connectedGreen, stringResource(R.string.files), Modifier.weight(1f)) { files.launch("*/*") }
-                        Tile(Icons.Filled.ContentPaste, c.warningAmber, stringResource(R.string.paste), Modifier.weight(1f)) {
+                        },
+                        AddAction(Icons.Filled.Folder, R.string.files) { files.launch("*/*") },
+                        AddAction(Icons.Filled.ContentPaste, R.string.paste) {
                             moe.n4tsu.agyremote.ui.workspace.pasteFromClipboard(vm, context)
                             closeSheet()
-                        }
-                    }
+                        },
+                    ))
                     Text(stringResource(R.string.agy_context_tools), style = AppType.sans(14f, FontWeight.Medium, c.onSurfaceVariant), modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 10.dp))
-                    ToolRow(Icons.Outlined.AlternateEmail, c.primary, stringResource(R.string.workspace_file_context), vm.folderName.takeUnless { it.isNullOrEmpty() }?.let { stringResource(R.string.attach_files_from_x, it) } ?: stringResource(R.string.attach_files_from_your_computer)) { page = "files" }
+                    ToolRow(Icons.Outlined.AlternateEmail, c.connectedGreen, stringResource(R.string.workspace_file_context), vm.folderName.takeUnless { it.isNullOrEmpty() }?.let { stringResource(R.string.attach_files_from_x, it) } ?: stringResource(R.string.attach_files_from_your_computer)) { page = "files" }
                     Spacer(Modifier.height(8.dp))
                     val n = vm.info?.commands?.size ?: 0
-                    ToolRow(Icons.Outlined.Edit, Color(0xFF8F6BFF), stringResource(R.string.slash_commands_skills), stringResource(R.string.x_commands_from_agy, n)) { page = "commands" }
+                    ToolRow(Icons.Outlined.Edit, c.connectedGreen, stringResource(R.string.slash_commands_skills), stringResource(R.string.x_commands_from_agy, n)) { page = "commands" }
                     if (onOpenTool != null) {
                         val openAfterHide: (String) -> Unit = { tool ->
                             val run = { onDismiss(); onOpenTool(tool) }
                             hideThenTool?.invoke(run) ?: run()
                         }
                         Spacer(Modifier.height(8.dp))
-                        ToolRow(Icons.Outlined.Mic, Color(0xFF1AD1B8), stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { openAfterHide("voice") }
+                        ToolRow(Icons.Outlined.Mic, c.connectedGreen, stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { openAfterHide("voice") }
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile(Icons.Outlined.Difference, c.primary, stringResource(R.string.tool_diff), Modifier.weight(1f)) { openAfterHide("diff") }
-                            Tile(Icons.Outlined.Code, Color(0xFF8F6BFF), stringResource(R.string.tool_code_search), Modifier.weight(1f)) { openAfterHide("code_search") }
-                            Tile(Icons.Outlined.Terminal, c.connectedGreen, stringResource(R.string.tool_terminal), Modifier.weight(1f)) { openAfterHide("terminal") }
-                            Tile(Icons.Outlined.Checklist, c.warningAmber, stringResource(R.string.tool_todo), Modifier.weight(1f)) { openAfterHide("todo") }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tile(Icons.Outlined.AutoAwesome, c.ramp[3], stringResource(R.string.tool_artifacts), Modifier.weight(1f)) { openAfterHide("artifacts") }
-                            Tile(Icons.Outlined.Folder, c.primary, stringResource(R.string.tool_workspaces), Modifier.weight(1f)) { openAfterHide("workspaces") }
-                            Tile(Icons.Outlined.Hub, c.primary, stringResource(R.string.tool_swarm), Modifier.weight(1f)) { openAfterHide("swarm") }
-                            Tile(Icons.Outlined.BugReport, c.onSurfaceVariant, stringResource(R.string.tool_logs), Modifier.weight(1f)) { openAfterHide("logs") }
-                        }
+                        TileGrid(listOf(
+                            AddAction(Icons.Outlined.Difference, R.string.tile_diff, R.string.tool_diff) { openAfterHide("diff") },
+                            AddAction(Icons.Outlined.Code, R.string.tile_code_search, R.string.tool_code_search) { openAfterHide("code_search") },
+                            AddAction(Icons.Outlined.Terminal, R.string.tile_terminal, R.string.tool_terminal) { openAfterHide("terminal") },
+                            AddAction(Icons.Outlined.Checklist, R.string.tile_todo, R.string.tool_todo) { openAfterHide("todo") },
+                            AddAction(Icons.Outlined.AutoAwesome, R.string.tool_artifacts) { openAfterHide("artifacts") },
+                            AddAction(Icons.Outlined.Folder, R.string.tile_workspaces, R.string.tool_workspaces) { openAfterHide("workspaces") },
+                            AddAction(Icons.Outlined.Hub, R.string.tool_swarm) { openAfterHide("swarm") },
+                            AddAction(Icons.Outlined.BugReport, R.string.tile_logs, R.string.tool_logs) { openAfterHide("logs") },
+                        ))
                     }
                     Text(stringResource(R.string.quick_commands), style = AppType.sans(14f, FontWeight.Medium, c.onSurfaceVariant), modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 10.dp))
                     val quick = (listOf("goal", "compact", "schedule", "browser") + vm.info?.commands.orEmpty().map { it.name }).distinct().take(10)
@@ -538,15 +539,56 @@ fun AddSheet(
     }
 }
 
+private data class AddAction(
+    val icon: ImageVector,
+    val caption: Int,
+    val description: Int = caption,
+    val onClick: () -> Unit,
+)
+
+// At 360 dp the sheet leaves 328 dp for four 76 dp cells and three 8 dp gaps.
+internal fun addSheetColumns(contentWidthDp: Float, fontScale: Float): Int =
+    if (contentWidthDp >= 4 * (12f + 64f * fontScale.coerceAtLeast(1f)) + 3 * 8f) 4 else 2
+
 @Composable
-private fun Tile(icon: ImageVector, tint: Color, label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun TileGrid(actions: List<AddAction>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = addSheetColumns(maxWidth.value, LocalDensity.current.fontScale)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { Tile(it, Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(action: AddAction, modifier: Modifier) {
     val c = LocalAppColors.current
+    val description = stringResource(action.description)
     Column(
-        modifier.height(74.dp).background(SheetColors.card, RoundedCornerShape(18.dp)).plainClickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        modifier.heightIn(min = 82.dp)
+            .background(SheetColors.card, RoundedCornerShape(18.dp))
+            .plainClickable(onClick = action.onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = tint)
-        Text(label, style = AppType.sans(12.5f, FontWeight.Medium, c.onSurface))
+        Icon(action.icon, null, Modifier.size(24.dp), tint = c.connectedGreen)
+        // Reserve two lines even for a one-line caption to keep every icon aligned.
+        Box(Modifier.fillMaxWidth().heightIn(min = with(LocalDensity.current) { 16.sp.toDp() * 2 }), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(action.caption),
+                modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+                style = AppType.sans(12.5f, FontWeight.Medium, c.onSurface),
+                textAlign = TextAlign.Center,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

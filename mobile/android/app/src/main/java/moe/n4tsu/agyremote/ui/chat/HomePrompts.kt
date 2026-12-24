@@ -13,16 +13,13 @@ object HomePrompts {
 
     fun formatShortDisplayName(raw: String?): String? {
         val parts = raw?.trim()
-            ?.split(Regex("\\s+"))
+            ?.split(Regex("[\\s\\p{Z}]+"))
             ?.filter { it.isNotBlank() }
             .orEmpty()
         if (parts.isEmpty()) return null
-        if (parts.size <= 2) return parts.joinToString(" ")
-        return if (parts[1].lowercase(java.util.Locale.ROOT) in NAME_CONNECTORS) {
-            parts.take(3).joinToString(" ")
-        } else {
-            parts.take(2).joinToString(" ")
-        }
+        // Include particles up to the second name, without leaving a dangling connector.
+        val second = (1 until parts.size).firstOrNull { parts[it].lowercase() !in NAME_CONNECTORS }
+        return parts.take((second ?: 0) + 1).joinToString(" ")
     }
 
     fun resolve(index: Int, displayName: String?, isPortuguese: Boolean): HomePrompt {

@@ -14,10 +14,10 @@
     <string name="flow_phone">Teléfono</string>
     <string name="locked_until_phone">Bloqueado hasta que llegue a tu teléfono</string>
     <string name="relay_alert_title">¿Usar retransmisión?</string>
-    <string name="relay_alert_text">No se puede conectar directamente con %s. AGY Remote puede redirigir la conexión a través de un servidor de retransmisión público. Seguirá cifrada de extremo a extremo.</string>
+    <string name="relay_alert_text">No se puede conectar directamente con %s. AGY puede redirigir la conexión a través de un servidor de retransmisión público. Seguirá cifrada de extremo a extremo.</string>
     <string name="relay_alert_allow">Usar retransmisión</string>
     <string name="error_generic">Algo salió mal</string>
-    <string name="protocol_update_app">Actualiza AGY Remote para usar el conector de este equipo.</string>
+    <string name="protocol_update_app">Actualiza AGY para usar el conector de este equipo.</string>
     <string name="protocol_update_connector">Actualiza agy-connector en tu equipo para usar esta app.</string>
     <string name="low_limit_x">Queda un %d%% del límite de tu plan</string>
     <string name="open_in_cli_short">Abrir en CLI</string>

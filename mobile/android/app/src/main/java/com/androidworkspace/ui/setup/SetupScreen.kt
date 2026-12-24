@@ -263,7 +263,7 @@ fun SetupScreen(
             )
 
             Text(
-                text = if (embeddedInGlassShell) "AGY Remote Local" else "Android Workspace",
+                text = if (embeddedInGlassShell) "AGY Local" else "Android Workspace",
                 style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface

@@ -14,10 +14,10 @@
     <string name="flow_phone">โทรศัพท์</string>
     <string name="locked_until_phone">ล็อกไว้จนกว่าจะถึงโทรศัพท์ของคุณ</string>
     <string name="relay_alert_title">ใช้รีเลย์หรือไม่?</string>
-    <string name="relay_alert_text">ไม่สามารถเชื่อมต่อกับ %s โดยตรงได้ AGY Remote สามารถส่งผ่านการเชื่อมต่อทางรีเลย์สาธารณะได้ โดยยังคงเข้ารหัสแบบต้นทางถึงปลายทาง</string>
+    <string name="relay_alert_text">ไม่สามารถเชื่อมต่อกับ %s โดยตรงได้ AGY สามารถส่งผ่านการเชื่อมต่อทางรีเลย์สาธารณะได้ โดยยังคงเข้ารหัสแบบต้นทางถึงปลายทาง</string>
     <string name="relay_alert_allow">ใช้รีเลย์</string>
     <string name="error_generic">เกิดข้อผิดพลาดบางอย่าง</string>
-    <string name="protocol_update_app">อัปเดต AGY Remote เพื่อใช้ตัวเชื่อมต่อของคอมพิวเตอร์เครื่องนี้</string>
+    <string name="protocol_update_app">อัปเดต AGY เพื่อใช้ตัวเชื่อมต่อของคอมพิวเตอร์เครื่องนี้</string>
     <string name="protocol_update_connector">อัปเดต agy-connector บนคอมพิวเตอร์ของคุณเพื่อใช้แอปนี้</string>
     <string name="low_limit_x">เหลือขีดจำกัดของแผน %d%%</string>
     <string name="open_in_cli_short">เปิดใน CLI</string>

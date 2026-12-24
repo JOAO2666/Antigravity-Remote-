@@ -691,10 +691,7 @@ fun PluginsSheet(
         ) {
             moe.n4tsu.agyremote.ui.components.GlassModalHeader(
                 title = t("Plugins & Marketplaces", "Plugins e Marketplaces"),
-                subtitle = t(
-                    "Connect Google Workspace, GitHub & Partner tools",
-                    "Conecte Google Workspace, GitHub e parceiros"
-                ),
+                subtitle = t("Google, GitHub & MCP", "Google, GitHub e MCP"),
                 onDone = onDismiss,
                 leading = {
                     moe.n4tsu.agyremote.ui.components.GlassHeaderAction(

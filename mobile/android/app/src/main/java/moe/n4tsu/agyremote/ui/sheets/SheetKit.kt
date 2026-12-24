@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.n4tsu.agyremote.R
 import moe.n4tsu.agyremote.ui.components.GlassCircleButton
+import moe.n4tsu.agyremote.ui.components.GlassDoneButton
 import moe.n4tsu.agyremote.ui.components.glass
 import moe.n4tsu.agyremote.ui.components.plainClickable
 import moe.n4tsu.agyremote.ui.theme.AppType
@@ -63,12 +64,18 @@ object SheetColors {
  * The system sheet style with a grabber and iOS detents. By default the sheet opens at the
  * .medium detent (half height) and drags up to .large; [large] = true is a .large-only sheet
  * (Settings). The content always lays out at full height so dragging between detents only moves
- * the sheet, and a scroll inside a medium sheet grows it first.
+ * the sheet, and a scroll inside a medium sheet grows it first. A [fitContent] picker instead
+ * opens just tall enough to show the options, bounded by the space above the navigation bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSheet(onDismiss: () -> Unit, large: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = large)
+fun AppSheet(
+    onDismiss: () -> Unit,
+    large: Boolean = false,
+    fitContent: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = large || fitContent)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val latest = androidx.compose.runtime.rememberUpdatedState(onDismiss)
     // Closing from inside (Done, ×, picking a row) slides the sheet down first, then removes it,
@@ -96,10 +103,11 @@ fun AppSheet(onDismiss: () -> Unit, large: Boolean = false, content: @Composable
         ProvideGlass(null) {
             // A large sheet keeps its full height (iOS .large detent) so pushing a short sub-page
             // or filtering a list doesn't make the sheet jump.
-            Box(Modifier.fillMaxWidth().fillMaxHeight()) {
+            val bounds = if (fitContent) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().fillMaxHeight()
+            Box(bounds) {
                 Box(Modifier.matchParentSize().glassSource().background(SheetColors.background))
-                moe.n4tsu.agyremote.ui.components.AppMenuHost(Modifier.fillMaxWidth().fillMaxHeight(), base = SheetColors.background) {
-                    Column(Modifier.fillMaxWidth().fillMaxHeight(), content = content)
+                moe.n4tsu.agyremote.ui.components.AppMenuHost(bounds, base = SheetColors.background) {
+                    Column(bounds, content = content)
                 }
             }
         }
@@ -161,7 +169,7 @@ fun SheetBar(
     val hasTrailingRefresh = !hasTrailingDone && onRefresh != null && (onBack != null || onClose != null)
     val hasTrailing = hasTrailingDone || hasTrailingRefresh
     Row(
-        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -185,19 +193,12 @@ fun SheetBar(
             style = AppType.sans(17f, FontWeight.SemiBold, c.onSurface),
             textAlign = if (hasLeading) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
             modifier = Modifier.weight(1f).padding(start = if (!hasLeading) 4.dp else 0.dp),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         when {
-            hasTrailingDone -> moe.n4tsu.agyremote.ui.components.liquid.LiquidButton(
-                onDone!!,
-                moe.n4tsu.agyremote.ui.components.rememberGlassBackdrop(),
-                height = 40.dp,
-                surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f),
-            ) {
-                Text(stringResource(R.string.done), style = AppType.sans(16f, FontWeight.Medium, c.onSurface))
-            }
-            hasTrailingRefresh -> GlassCircleButton(40.dp, { if (!refreshing) onRefresh?.invoke() }, contentDescription = stringResource(R.string.retry)) {
+            hasTrailingDone -> GlassDoneButton(stringResource(R.string.done), onDone)
+            hasTrailingRefresh -> GlassCircleButton(40.dp, { if (!refreshing) onRefresh() }, contentDescription = stringResource(R.string.retry)) {
                 if (refreshing) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.primary)
                 } else {

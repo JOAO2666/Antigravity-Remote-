@@ -991,13 +991,7 @@ class WorkspacesViewModel(application: Application) : AndroidViewModel(applicati
 
     fun deleteConversation(id: String) {
         viewModelScope.launch {
-            val streamManager = StreamJsonManager.getInstance(getApplication())
-            val isActive = streamManager.conversationId.value == id ||
-                appSettings.targetConversationId.value == id
-            val deleted = conversationManager.deleteConversation(id)
-            if (deleted && isActive) {
-                streamManager.resetConversationSession()
-            }
+            StreamJsonManager.getInstance(getApplication()).deleteConversation(id)
             refresh()
         }
     }

@@ -14,10 +14,10 @@
     <string name="flow_phone">Telefon</string>
     <string name="locked_until_phone">Telefonunuza ulaşana kadar kilitli</string>
     <string name="relay_alert_title">Aktarım sunucusu kullanılsın mı?</string>
-    <string name="relay_alert_text">%s ile doğrudan bağlantı kurulamıyor. AGY Remote, bağlantıyı herkese açık bir aktarım sunucusu üzerinden yönlendirebilir. Bağlantı uçtan uca şifreli kalır.</string>
+    <string name="relay_alert_text">%s ile doğrudan bağlantı kurulamıyor. AGY, bağlantıyı herkese açık bir aktarım sunucusu üzerinden yönlendirebilir. Bağlantı uçtan uca şifreli kalır.</string>
     <string name="relay_alert_allow">Aktarım Sunucusu Kullan</string>
     <string name="error_generic">Bir sorun oluştu</string>
-    <string name="protocol_update_app">Bu bilgisayardaki bağlayıcıyı kullanmak için AGY Remote\'u güncelleyin.</string>
+    <string name="protocol_update_app">Bu bilgisayardaki bağlayıcıyı kullanmak için AGY\'u güncelleyin.</string>
     <string name="protocol_update_connector">Bu uygulamayı kullanmak için bilgisayarınızdaki agy-connector sürümünü güncelleyin.</string>
     <string name="low_limit_x">Plan limitinizin %%%d kadarı kaldı</string>
     <string name="open_in_cli_short">CLI\'da aç</string>

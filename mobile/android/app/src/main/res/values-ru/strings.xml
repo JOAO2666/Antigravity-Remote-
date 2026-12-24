@@ -14,10 +14,10 @@
     <string name="flow_phone">Телефон</string>
     <string name="locked_until_phone">Заблокировано до доставки на телефон</string>
     <string name="relay_alert_title">Использовать ретранслятор?</string>
-    <string name="relay_alert_text">Не удаётся подключиться к %s напрямую. AGY Remote может установить соединение через публичный ретранслятор. Сквозное шифрование сохранится.</string>
+    <string name="relay_alert_text">Не удаётся подключиться к %s напрямую. AGY может установить соединение через публичный ретранслятор. Сквозное шифрование сохранится.</string>
     <string name="relay_alert_allow">Использовать ретранслятор</string>
     <string name="error_generic">Что-то пошло не так</string>
-    <string name="protocol_update_app">Обновите AGY Remote для работы с коннектором на этом компьютере.</string>
+    <string name="protocol_update_app">Обновите AGY для работы с коннектором на этом компьютере.</string>
     <string name="protocol_update_connector">Обновите agy-connector на компьютере для работы с этим приложением.</string>
     <string name="low_limit_x">Осталось %d%% лимита тарифа</string>
     <string name="open_in_cli_short">Открыть в CLI</string>

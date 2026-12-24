@@ -14,10 +14,10 @@
     <string name="flow_phone">טלפון</string>
     <string name="locked_until_phone">נעול עד שיגיע לטלפון שלך</string>
     <string name="relay_alert_title">להשתמש בשרת ממסר?</string>
-    <string name="relay_alert_text">לא ניתן להתחבר ישירות אל %s. AGY Remote יכולה להעביר את החיבור דרך שרת ממסר ציבורי. החיבור נשאר מוצפן מקצה לקצה.</string>
+    <string name="relay_alert_text">לא ניתן להתחבר ישירות אל %s. AGY יכולה להעביר את החיבור דרך שרת ממסר ציבורי. החיבור נשאר מוצפן מקצה לקצה.</string>
     <string name="relay_alert_allow">שימוש בשרת ממסר</string>
     <string name="error_generic">משהו השתבש</string>
-    <string name="protocol_update_app">יש לעדכן את AGY Remote כדי להשתמש ב-connector של המחשב הזה.</string>
+    <string name="protocol_update_app">יש לעדכן את AGY כדי להשתמש ב-connector של המחשב הזה.</string>
     <string name="protocol_update_connector">יש לעדכן את agy-connector במחשב שלך כדי להשתמש באפליקציה הזו.</string>
     <string name="low_limit_x">נותרו %d%% ממכסת התוכנית שלך</string>
     <string name="open_in_cli_short">פתיחה ב-CLI</string>

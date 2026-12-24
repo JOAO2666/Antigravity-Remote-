@@ -68,11 +68,11 @@ class UsageTokensAndPluginAuthTest {
         assertEquals("m-1", msg.id)
         assertFalse(msg.fromUser)
         assertEquals(3.42, msg.seconds!!, 0.001)
-        assertNotNull(msg.tokens)
-        assertEquals(900, msg.tokens!!.input)
-        assertEquals(340, msg.tokens!!.output)
-        assertEquals(60, msg.tokens!!.thinking)
-        assertEquals(1300, msg.tokens!!.effectiveTotal)
+        val tokens = requireNotNull(msg.tokens)
+        assertEquals(900, tokens.input)
+        assertEquals(340, tokens.output)
+        assertEquals(60, tokens.thinking)
+        assertEquals(1300, tokens.effectiveTotal)
     }
 
     @Test
@@ -236,6 +236,14 @@ class UsageTokensAndPluginAuthTest {
             buf.put(3, 'F'.code.toByte())
             buf.put(4, 2.toByte()) // ELF64
             buf.put(5, 1.toByte()) // Little-endian
+            buf.put(6, 1) // EV_CURRENT
+            buf.putShort(16, 2) // ET_EXEC
+            buf.putShort(18, 183) // EM_AARCH64
+            buf.putInt(20, 1)
+            buf.putShort(52, 64)
+            buf.putInt(68, 5) // PF_R | PF_X
+            buf.putLong(96, 120)
+            buf.putLong(104, 120)
             buf.putLong(32, 64L) // e_phoff
             buf.putShort(54, 56.toShort()) // e_phentsize
             buf.putShort(56, 1.toShort()) // e_phnum
@@ -271,6 +279,6 @@ class UsageTokensAndPluginAuthTest {
         assertFalse(picked.contains("libproot.so --help"))
 
         val onlyTrailer = "fatal error: see `libproot.so --help`."
-        assertEquals(onlyTrailer, PluginAuthPtyManager.pickLastMeaningfulErrorLine(onlyTrailer))
+        assertNull(PluginAuthPtyManager.pickLastMeaningfulErrorLine(onlyTrailer))
     }
 }

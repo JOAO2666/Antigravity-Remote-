@@ -10,7 +10,8 @@ data class ConversationItem(
     val relativeTime: String,
     val turnCount: Int,
     val firstUserPrompt: String,
-    val transcriptPath: String
+    val transcriptPath: String,
+    val workspacePath: String? = null,
 )
 
 /**

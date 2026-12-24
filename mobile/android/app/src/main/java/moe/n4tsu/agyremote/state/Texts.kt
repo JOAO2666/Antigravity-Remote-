@@ -19,7 +19,7 @@ object Texts {
     // The relay question (iOS AGYRemoteApp alert), asked once per launch after two failures in a row.
     fun relayTitle(c: Context) = get(c, "can_t_reach_your_computer_directly", "Can't reach your computer directly")
     fun relayMessage(c: Context) = get(c, "your_network_may_be_blocking_a_direct_connectio",
-        "Your network may be blocking a direct connection. AGY Remote can pass the connection through a public relay. " +
+        "Your network may be blocking a direct connection. AGY can pass the connection through a public relay. " +
             "It stays end-to-end encrypted: the relay can't read it, but it can see that your phone and computer are talking. " +
             "You can change this in Settings.")
     fun relayAllow(c: Context) = get(c, "use_relay", "Use Relay")
@@ -32,7 +32,7 @@ object Texts {
     fun invalidPairingCode(c: Context) = get(c, "invalid_pairing_code", "Invalid pairing code")
     fun unsendable(c: Context, names: String) = get(c, "x_can_t_be_sent_only_images_and_text_files_from",
         "%s can't be sent: only images and text files from the phone are supported.", names)
-    fun appNeedsUpdate(c: Context, name: String) = get(c, "agy_remote_needs_an_update_to_work_with_x", "AGY Remote needs an update to work with %s.", name)
+    fun appNeedsUpdate(c: Context, name: String) = get(c, "agy_remote_needs_an_update_to_work_with_x", "AGY needs an update to work with %s.", name)
     fun updateConnector(c: Context, name: String) = get(c, "update_agy_connector_on_x_then_restart_it", "Update agy-connector on %s, then restart it.", name)
     fun closeInCli(c: Context) = get(c, "close_this_chat_in_the_agy_cli_to_continue_it_he", "Close this chat in the agy CLI to continue it here.")
     fun cliTouched(c: Context) = get(c, "this_chat_was_also_opened_in_the_agy_cli_while_t",

@@ -32,7 +32,8 @@ object SafUriUtils {
      */
     fun hasAllFilesAccess(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
+            // The system can report no mounted primary volume, notably during startup.
+            try { Environment.isExternalStorageManager() } catch (_: RuntimeException) { false }
         } else {
             true
         }

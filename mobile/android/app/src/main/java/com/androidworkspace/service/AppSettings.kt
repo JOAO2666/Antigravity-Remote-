@@ -153,10 +153,7 @@ class AppSettings(private val context: Context) {
     val openCodeModel: StateFlow<String> = _openCodeModel.asStateFlow()
 
     private val _openCodeEffort = MutableStateFlow(
-        prefs.getString(KEY_OPENCODE_EFFORT, DEFAULT_OPENCODE_EFFORT)
-            ?.trim()?.lowercase()
-            ?.takeIf { it in VALID_OPENCODE_EFFORTS }
-            ?: DEFAULT_OPENCODE_EFFORT
+        normalizeOpenCodeEffort(prefs.getString(KEY_OPENCODE_EFFORT, DEFAULT_OPENCODE_EFFORT))
     )
     val openCodeEffort: StateFlow<String> = _openCodeEffort.asStateFlow()
 
@@ -383,8 +380,7 @@ class AppSettings(private val context: Context) {
     }
 
     fun setOpenCodeEffort(effort: String) {
-        val normalized = effort.trim().lowercase().takeIf { it in VALID_OPENCODE_EFFORTS }
-            ?: DEFAULT_OPENCODE_EFFORT
+        val normalized = normalizeOpenCodeEffort(effort)
         val old = _openCodeEffort.value
         prefs.edit().putString(KEY_OPENCODE_EFFORT, normalized).apply()
         _openCodeEffort.value = normalized
@@ -521,6 +517,8 @@ class AppSettings(private val context: Context) {
         const val DEFAULT_EFFORT = "high"
         const val DEFAULT_OPENCODE_EFFORT = "default"
         val VALID_OPENCODE_EFFORTS = setOf("default", "minimal", "low", "medium", "high", "xhigh", "max")
+        fun normalizeOpenCodeEffort(value: String?): String =
+            value?.trim()?.lowercase()?.takeIf { it in VALID_OPENCODE_EFFORTS } ?: DEFAULT_OPENCODE_EFFORT
         const val DEFAULT_PERMISSION_MODE = "auto-approve"
         const val DEFAULT_EXECUTION_MODE = "auto"
         const val DEFAULT_QUEUED_MESSAGES_MODE = "queue"

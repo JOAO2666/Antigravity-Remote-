@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,7 +46,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,7 +65,7 @@ import moe.n4tsu.agyremote.ui.theme.AppType
 import moe.n4tsu.agyremote.ui.theme.LocalAppColors
 import moe.n4tsu.agyremote.ui.theme.Metrics
 
-/** Frosted translucent card surface matching AGY Remote's Liquid Glass aesthetic. */
+/** Frosted translucent card surface matching AGY's Liquid Glass aesthetic. */
 @Composable
 fun glassCardColor(alphaOverride: Float? = null): Color {
     val c = LocalAppColors.current
@@ -71,7 +74,7 @@ fun glassCardColor(alphaOverride: Float? = null): Color {
     return base.copy(alpha = alphaOverride ?: defaultAlpha)
 }
 
-/** Hairline border tint matching AGY Remote's glass rims. */
+/** Hairline border tint matching AGY's glass rims. */
 @Composable
 fun glassBorderColor(): Color {
     val c = LocalAppColors.current
@@ -181,7 +184,7 @@ fun GlassTopBar(
     }
 }
 
-/** A glass circular header action button matching AGY Remote's header icons. */
+/** A glass circular header action button matching AGY's header icons. */
 @Composable
 fun GlassHeaderAction(
     icon: ImageVector,
@@ -199,7 +202,7 @@ fun GlassHeaderAction(
     }
 }
 
-/** Capsule button with Liquid squish feedback matching AGY Remote's visual language. */
+/** Capsule button with Liquid squish feedback matching AGY's visual language. */
 @Composable
 fun GlassPillButton(
     text: String,
@@ -249,7 +252,7 @@ fun GlassPillButton(
     }
 }
 
-/** Slim frosted search capsule matching AGY Remote's `SearchField`. */
+/** Slim frosted search capsule matching AGY's `SearchField`. */
 @Composable
 fun GlassSearchBar(
     query: String,
@@ -295,7 +298,30 @@ fun GlassSearchBar(
     }
 }
 
-/** Unified AGY Remote modal sheet header bar with glass leading action, centered title, and Done pill. */
+/** Reserve room for the title even with large font scales or a long localized action. */
+@Composable
+internal fun GlassDoneButton(label: String, onDone: () -> Unit) {
+    val c = LocalAppColors.current
+    val style = AppType.sans(16f, FontWeight.Medium, c.onSurface)
+    val measured = rememberTextMeasurer().measure(label, style, maxLines = 1).size
+    val compact = with(LocalDensity.current) { measured.width > 96.dp.roundToPx() || measured.height > 32.dp.roundToPx() }
+    if (compact) {
+        GlassCircleButton(44.dp, onDone, contentDescription = label) {
+            Icon(Icons.Outlined.Check, null, Modifier.size(24.dp), tint = c.connectedGreen)
+        }
+    } else {
+        LiquidButton(
+            onClick = onDone,
+            backdrop = rememberGlassBackdrop(),
+            height = 40.dp,
+            surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f),
+        ) {
+            Text(label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Unified AGY modal sheet header bar with glass leading action, centered title, and Done pill. */
 @Composable
 fun GlassModalHeader(
     title: String,
@@ -322,31 +348,26 @@ fun GlassModalHeader(
         ) {
             Text(
                 text = title,
+                textAlign = if (leading != null) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                 style = AppType.sans(17f, FontWeight.SemiBold, c.onSurface),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
+                    textAlign = if (leading != null) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                     style = AppType.sans(12f, color = c.onSurfaceVariant),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        LiquidButton(
-            onClick = onDone,
-            backdrop = rememberGlassBackdrop(),
-            height = 38.dp,
-            surfaceColor = if (c.isDark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f),
-        ) {
-            Text(doneLabel, style = AppType.sans(15f, FontWeight.Medium, c.onSurface))
-        }
+        GlassDoneButton(doneLabel, onDone)
     }
 }
 
-/** Drop-in modal bottom sheet matching AGY Remote's `AppSheet` shape, grabber, and frosted backdrop. */
+/** Drop-in modal bottom sheet matching AGY's `AppSheet` shape, grabber, and frosted backdrop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassToolModalSheet(

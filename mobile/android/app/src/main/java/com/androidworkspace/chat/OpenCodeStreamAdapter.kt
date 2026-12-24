@@ -7,6 +7,7 @@ import com.androidworkspace.runtime.AlpineManager
 import com.androidworkspace.runtime.EnvironmentBootstrapper
 import com.androidworkspace.runtime.OpenCodeInstallManager
 import com.androidworkspace.runtime.ProotRunner
+import com.androidworkspace.service.AppSettings
 import com.androidworkspace.service.ChatLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -94,9 +95,9 @@ class OpenCodeStreamAdapter(private val context: Context) {
             val cleanModel = model?.trim().orEmpty()
             if (cleanModel.isEmpty()) return ""
             val base = cleanModel.substringBefore('#').trim()
-            if (base.isEmpty()) return ""
-            val cleanEffort = effort?.trim()?.lowercase().orEmpty()
-            return if (cleanEffort.isEmpty() || cleanEffort == "default") {
+            if (base.isEmpty() || base == "opencode/default") return ""
+            val cleanEffort = AppSettings.normalizeOpenCodeEffort(effort)
+            return if (cleanEffort == AppSettings.DEFAULT_OPENCODE_EFFORT) {
                 base
             } else {
                 "$base#$cleanEffort"

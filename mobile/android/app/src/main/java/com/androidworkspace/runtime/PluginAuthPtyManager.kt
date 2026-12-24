@@ -1,7 +1,6 @@
 package com.androidworkspace.runtime
 
 import android.content.Context
-import android.system.Os
 import com.androidworkspace.service.AgySessionService
 import com.androidworkspace.service.ChatLogger
 import com.androidworkspace.ui.i18n.AppLocalization
@@ -23,7 +22,6 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.nio.file.Files
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -140,6 +138,7 @@ class PluginAuthPtyManager(context: Context) {
         _phase.value = PluginAuthPhase.Idle
     }
 
+    @Synchronized
     fun startConnect(
         scope: CoroutineScope,
         entry: MarketplacePluginEntry,
@@ -176,6 +175,9 @@ class PluginAuthPtyManager(context: Context) {
                     return@launch
                 }
 
+                // Fail before downloading or installing anything if the PTY cannot use PRoot.
+                if (entry.requiresAuth) checkRuntime()
+
                 // Step A: Install plugin if missing
                 if (!isAlreadyInstalled) {
                     updatePreparing(
@@ -190,8 +192,8 @@ class PluginAuthPtyManager(context: Context) {
                     val installRes = processManager.executeWithTimeout(60_000L, "plugin", "install", entry.installTarget)
                     if (!isActive || generationCounter.get() != generation) return@launch
                     if (installRes.exitCode != 0) {
-                        val rawErr = installRes.stderr.ifBlank { installRes.stdout }
-                            .ifBlank { "exit ${installRes.exitCode}" }
+                        val rawErr = pickLastMeaningfulErrorLine(cleanAnsi(installRes.stderr.ifBlank { installRes.stdout }))
+                            ?: tr("Exit ${installRes.exitCode}", "Código ${installRes.exitCode}")
                         emitError(
                             generation,
                             entry.id,
@@ -230,11 +232,7 @@ class PluginAuthPtyManager(context: Context) {
                             runAgyPluginOAuth(scope, generation, entry, onRefreshNeeded)
                         }
                     PluginAuthMode.AGY_MCP_OAUTH -> {
-                        val targets = listOfNotNull(
-                            entry.mcpServerKey,
-                            entry.id,
-                            entry.mcpServerKey?.let { "${entry.id}_$it" }
-                        ).distinct()
+                        val targets = entry.serverAliases.toList()
                         runAgyMcpOAuth(scope, generation, entry.id, entry.displayName, targets, onRefreshNeeded)
                     }
                     PluginAuthMode.NONE -> Unit
@@ -242,7 +240,7 @@ class PluginAuthPtyManager(context: Context) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger.logError("PLUGIN_AUTH", "Failed connecting ${entry.id}: ${e.message}", e)
+                logger.logError("PLUGIN_AUTH", "Failed connecting ${entry.id}: ${e.javaClass.simpleName}", null)
                 emitError(
                     generation,
                     entry.id,
@@ -258,6 +256,7 @@ class PluginAuthPtyManager(context: Context) {
         }
     }
 
+    @Synchronized
     fun startMcpServerAuth(
         scope: CoroutineScope,
         serverName: String,
@@ -414,6 +413,7 @@ class PluginAuthPtyManager(context: Context) {
         }
     }
 
+    @Synchronized
     fun terminate() {
         generationCounter.incrementAndGet()
         launchJob?.cancel()
@@ -478,10 +478,6 @@ class PluginAuthPtyManager(context: Context) {
         }
         if (!scope.isActive || generationCounter.get() != generation) return
 
-        val hostsFile = File(homeDir, ".config/gh/hosts.yml")
-        val baselineMtime = if (hostsFile.exists()) hostsFile.lastModified() else 0L
-        val baselineLen = if (hostsFile.exists()) hostsFile.length() else 0L
-
         updatePreparing(
             generation,
             entry.id,
@@ -500,63 +496,11 @@ class PluginAuthPtyManager(context: Context) {
 
         val envMap = ProotRunner.getProotEngineEnvironment(appContext).toMutableMap()
         envMap["HOME"] = homeDir.absolutePath
-        envMap["BROWSER"] = "echo"
-        envMap["GH_BROWSER"] = "echo"
-        envMap["GH_PROMPT_DISABLED"] = "0"
-        envMap["GODEBUG"] = "netdns=go"
+        envMap.putAll(githubDeviceAuthEnvironment)
 
-        spawnPtySession(
-            scope = scope,
-            generation = generation,
-            command = command,
-            envMap = envMap,
-            onChunk = { raw, cleaned ->
-                handleGithubOutput(raw, cleaned, generation, entry)
-            },
-            onExit = { code ->
-                if (generationCounter.get() != generation) return@spawnPtySession
-                val updated = isFileUpdated(hostsFile, baselineMtime, baselineLen) && hostsFile.length() > 0L
-                val raw = synchronized(bufferLock) { outputBuffer.toString() }
-                if (updated || (code == 0 && isAuthSuccessOutput(cleanAnsi(raw)))) {
-                    emitCompleted(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tr("GitHub connected successfully!", "GitHub conectado com sucesso!")
-                    )
-                    onRefreshNeeded()
-                } else if (_phase.value !is PluginAuthPhase.Completed) {
-                    val tail = extractLastMeaningfulLine()
-                    emitError(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tail ?: tr(
-                            "GitHub login exited (code $code) before credentials were saved.",
-                            "O login do GitHub encerrou (código $code) antes de salvar as credenciais."
-                        )
-                    )
-                }
-            },
-            onWatchTick = {
-                val updated = isFileUpdated(hostsFile, baselineMtime, baselineLen) &&
-                    runCatching { hostsFile.readText(Charsets.UTF_8) }.getOrDefault("")
-                        .let { it.contains("oauth_token:", ignoreCase = true) || it.contains("user:", ignoreCase = true) }
-                if (updated) {
-                    emitCompleted(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tr("GitHub connected successfully!", "GitHub conectado com sucesso!")
-                    )
-                    onRefreshNeeded()
-                    activeSession?.terminate(gracePeriodMs = 400L)
-                    true
-                } else {
-                    false
-                }
-            }
-        )
+        spawnPtySession(scope, generation, command, envMap, entry.id, entry.displayName, onRefreshNeeded) { raw, cleaned ->
+            handleGithubOutput(raw, cleaned, generation, entry)
+        }
 
         launchPreparingWatchdog(scope, generation, entry.id, entry.displayName)
     }
@@ -656,10 +600,6 @@ class PluginAuthPtyManager(context: Context) {
         if (!scope.isActive || generationCounter.get() != generation) return
 
         val appDataDir = File(homeDir, ".gemini/antigravity")
-        val tokenFile = File(appDataDir, "plugin_data/$tool/token.json")
-        val baselineMtime = if (tokenFile.exists()) tokenFile.lastModified() else 0L
-        val baselineLen = if (tokenFile.exists()) tokenFile.length() else 0L
-        val baseline = snapshotAuthFiles(homeDir)
 
         updatePreparing(
             generation,
@@ -687,65 +627,9 @@ class PluginAuthPtyManager(context: Context) {
         envMap["BROWSER"] = "echo"
         envMap["GODEBUG"] = "netdns=go"
 
-        spawnPtySession(
-            scope = scope,
-            generation = generation,
-            command = command,
-            envMap = envMap,
-            onChunk = { raw, cleaned ->
-                handleWorkspaceCliOutput(raw, cleaned, generation, entry, onRefreshNeeded)
-            },
-            onExit = { code ->
-                if (generationCounter.get() != generation) return@spawnPtySession
-                val updated = (isFileUpdated(tokenFile, baselineMtime, baselineLen) && tokenFile.length() > 20L) ||
-                    hasAuthFilesChanged(homeDir, baseline)
-                val raw = synchronized(bufferLock) { outputBuffer.toString() }
-                if (updated || (code == 0 && isAuthSuccessOutput(cleanAnsi(raw)))) {
-                    emitCompleted(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tr(
-                            "${entry.displayName} connected successfully!",
-                            "${entry.displayName} conectado com sucesso!"
-                        )
-                    )
-                    onRefreshNeeded()
-                } else if (_phase.value !is PluginAuthPhase.Completed) {
-                    val tail = extractLastMeaningfulLine()
-                    emitError(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tail ?: tr(
-                            "${entry.displayName} sign-in exited (code $code) before credentials were saved.",
-                            "O login de ${entry.displayName} encerrou (código $code) antes de salvar as credenciais."
-                        )
-                    )
-                }
-            },
-            onWatchTick = {
-                val raw = synchronized(bufferLock) { outputBuffer.toString() }
-                val updated = (isFileUpdated(tokenFile, baselineMtime, baselineLen) && tokenFile.length() > 20L) ||
-                    hasAuthFilesChanged(homeDir, baseline)
-                if (updated || isAuthSuccessOutput(cleanAnsi(raw))) {
-                    emitCompleted(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tr(
-                            "${entry.displayName} connected successfully!",
-                            "${entry.displayName} conectado com sucesso!"
-                        )
-                    )
-                    onRefreshNeeded()
-                    activeSession?.terminate(gracePeriodMs = 400L)
-                    true
-                } else {
-                    false
-                }
-            }
-        )
+        spawnPtySession(scope, generation, command, envMap, entry.id, entry.displayName, onRefreshNeeded) { raw, cleaned ->
+            handleWorkspaceCliOutput(raw, cleaned, generation, entry)
+        }
 
         launchPreparingWatchdog(scope, generation, entry.id, entry.displayName)
     }
@@ -754,22 +638,9 @@ class PluginAuthPtyManager(context: Context) {
         raw: String,
         cleaned: String,
         generation: Long,
-        entry: MarketplacePluginEntry,
-        onRefreshNeeded: () -> Unit
+        entry: MarketplacePluginEntry
     ) {
         if (generationCounter.get() != generation) return
-
-        if (isAuthSuccessOutput(cleaned)) {
-            emitCompleted(
-                generation,
-                entry.id,
-                entry.displayName,
-                tr("${entry.displayName} connected!", "${entry.displayName} conectado!")
-            )
-            onRefreshNeeded()
-            activeSession?.terminate(gracePeriodMs = 400L)
-            return
-        }
 
         val url = extractOAuthUrl(raw, cleaned)
         if (!url.isNullOrBlank() && url != lastSubmittedUrl) {
@@ -797,7 +668,6 @@ class PluginAuthPtyManager(context: Context) {
         entry: MarketplacePluginEntry,
         onRefreshNeeded: () -> Unit
     ) {
-        val baseline = snapshotAuthFiles(homeDir)
         updatePreparing(
             generation,
             entry.id,
@@ -823,60 +693,9 @@ class PluginAuthPtyManager(context: Context) {
         envMap["AGY_AUTO_UPDATE"] = "0"
         envMap["GODEBUG"] = "netdns=go"
 
-        spawnPtySession(
-            scope = scope,
-            generation = generation,
-            command = command,
-            envMap = envMap,
-            onChunk = { raw, cleaned ->
-                handleAgyPluginOutput(scope, raw, cleaned, generation, entry, onRefreshNeeded)
-            },
-            onExit = { code ->
-                if (generationCounter.get() != generation) return@spawnPtySession
-                if (hasAuthFilesChanged(homeDir, baseline)) {
-                    emitCompleted(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tr(
-                            "${entry.displayName} connected successfully!",
-                            "${entry.displayName} conectado com sucesso!"
-                        )
-                    )
-                    onRefreshNeeded()
-                } else if (_phase.value !is PluginAuthPhase.Completed) {
-                    val tail = extractLastMeaningfulLine()
-                    emitError(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tail ?: tr(
-                            "Sign-in ended (code $code). You can retry or complete login in Terminal.",
-                            "O login encerrou (código $code). Tente novamente ou use o Terminal."
-                        )
-                    )
-                }
-            },
-            onWatchTick = {
-                val raw = synchronized(bufferLock) { outputBuffer.toString() }
-                if (hasAuthFilesChanged(homeDir, baseline) || isAuthSuccessOutput(cleanAnsi(raw))) {
-                    emitCompleted(
-                        generation,
-                        entry.id,
-                        entry.displayName,
-                        tr(
-                            "${entry.displayName} connected successfully!",
-                            "${entry.displayName} conectado com sucesso!"
-                        )
-                    )
-                    onRefreshNeeded()
-                    activeSession?.terminate(gracePeriodMs = 400L)
-                    true
-                } else {
-                    false
-                }
-            }
-        )
+        spawnPtySession(scope, generation, command, envMap, entry.id, entry.displayName, onRefreshNeeded) { raw, cleaned ->
+            handleAgyPluginOutput(scope, raw, cleaned, generation, entry)
+        }
 
         launchPreparingWatchdog(scope, generation, entry.id, entry.displayName)
 
@@ -903,23 +722,9 @@ class PluginAuthPtyManager(context: Context) {
         raw: String,
         cleaned: String,
         generation: Long,
-        entry: MarketplacePluginEntry,
-        onRefreshNeeded: () -> Unit
+        entry: MarketplacePluginEntry
     ) {
         if (generationCounter.get() != generation) return
-
-        // Always detect auth success immediately
-        if (isAuthSuccessOutput(cleaned)) {
-            emitCompleted(
-                generation,
-                entry.id,
-                entry.displayName,
-                tr("${entry.displayName} connected!", "${entry.displayName} conectado!")
-            )
-            onRefreshNeeded()
-            activeSession?.terminate(gracePeriodMs = 400L)
-            return
-        }
 
         // Always inspect for OAuth URL first
         val url = extractOAuthUrl(raw, cleaned)
@@ -1006,7 +811,6 @@ class PluginAuthPtyManager(context: Context) {
         targetServerNames: List<String>,
         onRefreshNeeded: () -> Unit
     ) {
-        val baseline = snapshotAuthFiles(homeDir)
         updatePreparing(
             generation,
             pluginId,
@@ -1032,54 +836,9 @@ class PluginAuthPtyManager(context: Context) {
         envMap["AGY_AUTO_UPDATE"] = "0"
         envMap["GODEBUG"] = "netdns=go"
 
-        spawnPtySession(
-            scope = scope,
-            generation = generation,
-            command = command,
-            envMap = envMap,
-            onChunk = { raw, cleaned ->
-                handleAgyMcpOutput(scope, raw, cleaned, generation, pluginId, displayName, targetServerNames, onRefreshNeeded)
-            },
-            onExit = { code ->
-                if (generationCounter.get() != generation) return@spawnPtySession
-                if (hasAuthFilesChanged(homeDir, baseline)) {
-                    emitCompleted(
-                        generation,
-                        pluginId,
-                        displayName,
-                        tr("$displayName connected successfully!", "$displayName conectado com sucesso!")
-                    )
-                    onRefreshNeeded()
-                } else if (_phase.value !is PluginAuthPhase.Completed) {
-                    val tail = extractLastMeaningfulLine()
-                    emitError(
-                        generation,
-                        pluginId,
-                        displayName,
-                        tail ?: tr(
-                            "MCP OAuth ended (code $code). You can retry or use Terminal.",
-                            "O OAuth MCP encerrou (código $code). Tente novamente ou use o Terminal."
-                        )
-                    )
-                }
-            },
-            onWatchTick = {
-                val raw = synchronized(bufferLock) { outputBuffer.toString() }
-                if (hasAuthFilesChanged(homeDir, baseline) || isAuthSuccessOutput(cleanAnsi(raw))) {
-                    emitCompleted(
-                        generation,
-                        pluginId,
-                        displayName,
-                        tr("$displayName connected successfully!", "$displayName conectado com sucesso!")
-                    )
-                    onRefreshNeeded()
-                    activeSession?.terminate(gracePeriodMs = 400L)
-                    true
-                } else {
-                    false
-                }
-            }
-        )
+        spawnPtySession(scope, generation, command, envMap, pluginId, displayName, onRefreshNeeded) { raw, cleaned ->
+            handleAgyMcpOutput(scope, raw, cleaned, generation, pluginId, displayName, targetServerNames, onRefreshNeeded)
+        }
 
         launchPreparingWatchdog(scope, generation, pluginId, displayName)
 
@@ -1103,18 +862,6 @@ class PluginAuthPtyManager(context: Context) {
         onRefreshNeeded: () -> Unit
     ) {
         if (generationCounter.get() != generation) return
-
-        if (isAuthSuccessOutput(cleaned)) {
-            emitCompleted(
-                generation,
-                pluginId,
-                displayName,
-                tr("$displayName connected!", "$displayName conectado!")
-            )
-            onRefreshNeeded()
-            activeSession?.terminate(gracePeriodMs = 400L)
-            return
-        }
 
         val url = extractOAuthUrl(raw, cleaned)
         if (!url.isNullOrBlank()) {
@@ -1158,20 +905,16 @@ class PluginAuthPtyManager(context: Context) {
         }
 
         if (slashCommandSent && !mcpRowSelected &&
-            (lower.contains("configured") || lower.contains("plugins") || lower.contains("auth needed") || lower.contains("authed"))
+            (lower.contains("configured") || lower.contains("plugins") || needsAuthentication(lower) || lower.contains("authed"))
         ) {
             val match = findMcpServerRowOffset(cleaned, targetServerNames)
             if (match != null) {
                 mcpRowSelected = true
                 if (match.isAlreadyAuthed && !match.needsAuth) {
-                    emitCompleted(
-                        generation,
-                        pluginId,
-                        displayName,
-                        tr("$displayName is already connected.", "$displayName já está conectado.")
-                    )
-                    onRefreshNeeded()
-                    activeSession?.terminate(gracePeriodMs = 400L)
+                    if (emitCompleted(generation, pluginId, displayName,
+                            tr("$displayName is already connected.", "$displayName já está conectado."))) {
+                        onRefreshNeeded()
+                    }
                     return
                 }
                 scope.launch(Dispatchers.IO) {
@@ -1216,17 +959,46 @@ class PluginAuthPtyManager(context: Context) {
         }
     }
 
-    private fun spawnPtySession(
+    internal fun checkRuntime(command: List<String>? = null) {
+        val proot = ProotRunner.getProotBinary(appContext)
+        val loader = ProotRunner.getProotLoader(appContext)
+        check(proot.isFile && proot.canExecute() && loader.isFile && loader.canRead() &&
+            (command == null || command.firstOrNull() == proot.absolutePath)) {
+            tr("PRoot is unavailable. Repair the local environment before signing in.",
+                "PRoot indisponível. Repare o ambiente local antes de iniciar a sessão.")
+        }
+    }
+
+    private suspend fun spawnPtySession(
         scope: CoroutineScope,
         generation: Long,
         command: List<String>,
         envMap: MutableMap<String, String>,
-        onChunk: (raw: String, cleaned: String) -> Unit,
-        onExit: (code: Int) -> Unit,
-        onWatchTick: () -> Boolean
+        pluginId: String,
+        displayName: String,
+        onRefreshNeeded: () -> Unit,
+        onChunk: (raw: String, cleaned: String) -> Unit
     ) {
-        sessionMutex.tryLock()
-        try {
+        sessionMutex.withLock {
+            if (!scope.isActive || generationCounter.get() != generation) return
+            checkRuntime(command)
+            val baseline = PluginCredentials(homeDir).stamp(pluginId)
+            fun checkLogin(exitCode: Int? = null): Boolean {
+                if (generationCounter.get() != generation) return true
+                val changed = PluginCredentials(homeDir).changed(pluginId, baseline)
+                // gh and the Google CLIs may print success before the token has been flushed.
+                val interactive = signInTriggered || mcpAuthTriggered
+                val success = (exitCode == 0 || interactive) && isAuthSuccessOutput(
+                    cleanAnsi(synchronized(bufferLock) { outputBuffer.toString() })
+                )
+                if (!changed && !success) return false
+                if (emitCompleted(generation, pluginId, displayName,
+                        tr("$displayName connected successfully!", "$displayName conectado com sucesso!"))) {
+                    onRefreshNeeded()
+                }
+                return true
+            }
+
             bootstrapper.setupFilesystem().getOrThrow()
             glibcManager.ensureSymlinks().getOrThrow()
             bootstrapper.clearedVars.forEach { envMap.remove(it) }
@@ -1251,106 +1023,70 @@ class PluginAuthPtyManager(context: Context) {
                 masterFd = pty[0],
                 pid = pty[1],
                 scope = scope,
-                onExit = onExit
+                onExit = { code ->
+                    if (!checkLogin(code)) {
+                        emitError(generation, pluginId, displayName, extractLastMeaningfulLine() ?: tr(
+                            "$displayName sign-in ended (code $code) before credentials were saved. Try again.",
+                            "O login de $displayName encerrou (código $code) antes de salvar as credenciais. Tente novamente."
+                        ))
+                    }
+                }
             )
 
-            if (!scope.isActive || generationCounter.get() != generation) {
-                session.terminate(gracePeriodMs = 400L)
-                return
-            }
+            synchronized(this) {
+                if (!scope.isActive || generationCounter.get() != generation) {
+                    session.terminate(gracePeriodMs = 400L)
+                    return
+                }
 
-            activeSession = session
-            activeWatchCheck = onWatchTick
-            runCatching { AgySessionService.registerSession(appContext, PLUGIN_AUTH_SESSION_ID, "Plugin Sign-In") }
+                activeSession = session
+                activeWatchCheck = { checkLogin() }
+                runCatching { AgySessionService.registerSession(appContext, PLUGIN_AUTH_SESSION_ID, "Plugin Sign-In") }
 
-            outputJob = scope.launch(Dispatchers.IO) {
-                session.outputFlow.collect { chunk ->
-                    if (generationCounter.get() != generation) return@collect
-                    val raw = synchronized(bufferLock) {
-                        outputBuffer.append(chunk)
-                        if (outputBuffer.length > 49_152) {
-                            outputBuffer.delete(0, 24_576)
+                outputJob = scope.launch(Dispatchers.IO) {
+                    session.outputFlow.collect { chunk ->
+                        if (generationCounter.get() != generation) return@collect
+                        val raw = synchronized(bufferLock) {
+                            outputBuffer.append(chunk)
+                            if (outputBuffer.length > 49_152) {
+                                outputBuffer.delete(0, 24_576)
+                            }
+                            outputBuffer.toString()
                         }
-                        outputBuffer.toString()
+                        onChunk(raw, cleanAnsi(raw))
                     }
-                    onChunk(raw, cleanAnsi(raw))
                 }
-            }
 
-            watcherJob = scope.launch(Dispatchers.IO) {
-                while (isActive && generationCounter.get() == generation) {
-                    delay(900L)
-                    if (onWatchTick()) break
+                watcherJob = scope.launch(Dispatchers.IO) {
+                    while (isActive && generationCounter.get() == generation) {
+                        delay(900L)
+                        if (checkLogin()) break
+                    }
                 }
-            }
-        } finally {
-            if (sessionMutex.isLocked) {
-                runCatching { sessionMutex.unlock() }
             }
         }
     }
 
     private fun ensureGithubCliBinary(): Result<File> = runCatching {
-        val binDir = File(homeDir, ".gemini/antigravity/plugin_data/github/bin")
-        val target = File(binDir, "gh-$GH_VERSION")
-        if (target.exists() && target.isFile && target.length() > 1_000_000L && target.canExecute()) {
-            ensureGhSymlinks(target)
-            return@runCatching target
+        val bin = PluginCliCache.directory(homeDir, ".gemini/antigravity/plugin_data/github/bin")
+        val binary = PluginCliCache.prepare(File(bin, "gh-$GH_VERSION")) { tmp ->
+            val archive = File.createTempFile(".gh-", ".tar.gz", bin)
+            try {
+                PluginCliCache.download(GH_DOWNLOAD_URL, archive, allowRedirects = true)
+                check(PluginCliCache.sha256(archive) == GH_ARM64_SHA256) { "gh SHA-256 mismatch" }
+                extractEntryFromTarGz(archive, "bin/gh", tmp)
+            } finally {
+                archive.delete()
+            }
         }
-        binDir.mkdirs()
-        val archiveFile = File(bootstrapper.tmpDir, "gh_${GH_VERSION}_linux_arm64.tar.gz")
-        val tmpBinary = File(binDir, ".gh-$GH_VERSION.tmp")
-        try {
-            val conn = (URL(GH_DOWNLOAD_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 60_000
-                instanceFollowRedirects = true
-            }
-            val digest = MessageDigest.getInstance("SHA-256")
-            conn.inputStream.use { input ->
-                FileOutputStream(archiveFile).use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        digest.update(buf, 0, n)
-                        out.write(buf, 0, n)
-                    }
-                }
-            }
-            conn.disconnect()
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-            require(actualSha == GH_ARM64_SHA256) {
-                "SHA-256 mismatch for gh archive (got $actualSha)"
-            }
-            extractEntryFromTarGz(archiveFile, "bin/gh", tmpBinary)
-            tmpBinary.setReadable(true, true)
-            tmpBinary.setWritable(true, true)
-            tmpBinary.setExecutable(true, true)
-            if (target.exists()) target.delete()
-            check(tmpBinary.renameTo(target)) { "Failed moving gh binary into place" }
-            ensureGhSymlinks(target)
-            target
-        } finally {
-            runCatching { archiveFile.delete() }
-            if (tmpBinary.exists()) runCatching { tmpBinary.delete() }
-        }
+        linkCommands("gh", binary)
+        binary
     }
 
-    private fun ensureGhSymlinks(target: File) {
-        val candidates = listOf(
-            File(homeDir, ".gemini/antigravity/bin/gh"),
-            File(bootstrapper.binDir, "gh")
-        )
-        for (link in candidates) {
-            runCatching {
-                link.parentFile?.mkdirs()
-                if (Files.isSymbolicLink(link.toPath()) || link.exists()) {
-                    Files.deleteIfExists(link.toPath())
-                }
-                Os.symlink(target.absolutePath, link.absolutePath)
-            }
-        }
+    private fun linkCommands(tool: String, target: File) {
+        val global = PluginCliCache.directory(appContext.filesDir, "bin")
+        val local = PluginCliCache.directory(homeDir, ".gemini/antigravity/bin")
+        for (dir in listOf(local, global)) PluginCliCache.link(target, File(dir, tool))
     }
 
     private fun extractEntryFromTarGz(archive: File, suffixPath: String, dest: File) {
@@ -1369,9 +1105,10 @@ class PluginAuthPtyManager(context: Context) {
                     if (readHeader < 512 || header.all { it == 0.toByte() }) break
                     val name = String(header, 0, 100, Charsets.US_ASCII).trim('\u0000', ' ')
                     val sizeStr = String(header, 124, 12, Charsets.US_ASCII).trim('\u0000', ' ')
-                    val size = runCatching { sizeStr.toLong(8) }.getOrDefault(0L)
+                    val size = sizeStr.toLong(8)
+                    require(size in 0..PluginCliCache.MAX_BYTES) { "Invalid gh archive" }
                     val padding = if (size % 512L != 0L) 512L - (size % 512L) else 0L
-                    if (name.endsWith(suffixPath) && size > 1_000_000L && !name.contains("..")) {
+                    if (name.endsWith("/$suffixPath") && size > 1_000_000L && !name.contains("..")) {
                         var remaining = size
                         FileOutputStream(dest).use { out ->
                             val buf = ByteArray(64 * 1024)
@@ -1424,199 +1161,71 @@ class PluginAuthPtyManager(context: Context) {
         val pluginsRoot = File(homeDir, ".gemini/antigravity/plugins")
         if (!pluginsRoot.exists() || !pluginsRoot.isDirectory) return null
         val suffix = "skills/$tool/scripts/$tool"
-        return pluginsRoot.walkTopDown().maxDepth(6).firstOrNull { f ->
-            f.isFile && f.invariantSeparatorsPath.endsWith(suffix)
-        }
+        return pluginsRoot.walkTopDown().maxDepth(10)
+            .onEnter { !Files.isSymbolicLink(it.toPath()) }
+            .firstOrNull { f ->
+                f.isFile && !Files.isSymbolicLink(f.toPath()) && f.length() in 1..262_144L &&
+                    f.invariantSeparatorsPath.endsWith("/$suffix") &&
+                    f.canonicalFile.toPath().startsWith(homeDir.canonicalFile.toPath())
+            }
     }
 
     private fun ensureWorkspaceCliBinary(tool: String): Result<File> = runCatching {
-        val normalized = tool.trim().lowercase(Locale.ROOT)
-        val launcherScript = resolveInstalledLauncherScript(normalized)
-        val scriptText = launcherScript?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-        val spec = resolveEffectiveWorkspaceCliSpec(normalized, scriptText)
-            ?: error("Unsupported Google Workspace plugin CLI: $normalized")
-
-        val binDir = File(homeDir, ".gemini/antigravity/plugin_data/$normalized/bin")
-        val target = File(binDir, "$normalized-${spec.version}")
-        if (target.exists() && target.isFile && target.length() > 1_000_000L && target.canExecute()) {
-            if (isStaticallyLinkedElf64(target)) {
-                cleanupStaleWorkspaceBinaries(binDir, normalized, target.name)
-                ensureWorkspaceCliSymlinks(normalized, target, launcherScript)
-                return@runCatching target
+        val fallback = requireNotNull(defaultWorkspaceCliSpec(tool))
+        val name = fallback.tool
+        val launcher = resolveInstalledLauncherScript(name)
+        val original = launcher?.readText()
+        val spec = resolveEffectiveWorkspaceCliSpec(name, original) ?: fallback
+        val bin = PluginCliCache.directory(homeDir, ".gemini/antigravity/plugin_data/$name/bin")
+        fun install(version: WorkspaceCliSpec) =
+            PluginCliCache.prepare(File(bin, "$name-${version.version}")) { tmp ->
+                PluginCliCache.download("${version.baseUrl}/linux_arm64/$name", tmp)
             }
-            logger.logProcess("PLUGIN_AUTH", "Removing dynamically-linked glibc binary ${target.name}; replacing with static build")
-            runCatching { target.delete() }
-        }
 
-        binDir.mkdirs()
-        var effectiveSpec = spec
-        var tmpBinary = downloadWorkspaceCliBinary(normalized, effectiveSpec, binDir)
-        try {
-            if (!isStaticallyLinkedElf64(tmpBinary)) {
-                runCatching { tmpBinary.delete() }
-                val fallback = defaultWorkspaceCliSpec(normalized)
-                    ?.takeIf { it.version != effectiveSpec.version }
-                    ?: error("Downloaded $normalized CLI (${effectiveSpec.version}) is not statically linked for Alpine ARM64")
-                logger.logProcess("PLUGIN_AUTH", "Falling back from dynamic $normalized ${effectiveSpec.version} to static ${fallback.version}")
-                effectiveSpec = fallback
-                tmpBinary = downloadWorkspaceCliBinary(normalized, effectiveSpec, binDir)
-                check(isStaticallyLinkedElf64(tmpBinary)) {
-                    "Fallback $normalized CLI (${effectiveSpec.version}) is not statically linked for Alpine ARM64"
-                }
-            }
-            val finalTarget = File(binDir, "$normalized-${effectiveSpec.version}")
-            cleanupStaleWorkspaceBinaries(binDir, normalized, finalTarget.name)
-            if (finalTarget.exists()) finalTarget.delete()
-            check(tmpBinary.renameTo(finalTarget)) { "Failed moving $normalized CLI binary into place" }
-            ensureWorkspaceCliSymlinks(normalized, finalTarget, launcherScript)
-            finalTarget
-        } finally {
-            if (tmpBinary.exists()) runCatching { tmpBinary.delete() }
+        val target = try {
+            install(spec)
+        } catch (e: Exception) {
+            if (spec == fallback) throw e
+            logger.logProcess("PLUGIN_AUTH", "Using verified build ${fallback.version} for $name")
+            install(fallback)
         }
+        if (launcher != null && original != null) {
+            val version = target.name.removePrefix("$name-")
+            val patched = patchLauncher(original, version)
+            if (patched != original || !launcher.canExecute()) {
+                PluginCliCache.replaceText(launcher, patched, executable = true)
+            }
+        }
+        linkCommands(name, target)
+        // Only remove versioned CLI files once the verified replacement is ready.
+        val generated = Regex("""$name-[0-9]+""")
+        bin.listFiles()?.filter { it != target && it.isFile && generated.matches(it.name) }?.forEach {
+            it.delete()
+            File(bin, ".${it.name}.sha256").delete()
+        }
+        target
     }
 
-    private fun cleanupStaleWorkspaceBinaries(binDir: File, normalized: String, keepName: String) {
-        binDir.listFiles()?.forEach { old ->
-            if (old.isFile && old.name.startsWith("$normalized-") && old.name != keepName) {
-                runCatching { old.delete() }
-            }
-        }
-    }
-
-    private fun downloadWorkspaceCliBinary(normalized: String, spec: WorkspaceCliSpec, binDir: File): File {
-        val tmpBinary = File(binDir, ".$normalized.tmp.${System.currentTimeMillis()}")
-        val downloadUrl = "${spec.baseUrl}/linux_arm64/$normalized"
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 90_000
-                instanceFollowRedirects = true
-            }
-            if (conn.responseCode !in 200..299) {
-                error("HTTP ${conn.responseCode} downloading $normalized CLI")
-            }
-            var totalBytes = 0L
-            val magic = ByteArray(4)
-            var magicRead = 0
-            conn.inputStream.use { input ->
-                FileOutputStream(tmpBinary).use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        if (magicRead < 4) {
-                            val toCopy = minOf(4 - magicRead, n)
-                            System.arraycopy(buf, 0, magic, magicRead, toCopy)
-                            magicRead += toCopy
-                        }
-                        out.write(buf, 0, n)
-                        totalBytes += n
-                    }
-                }
-            }
-            val isElf = magicRead == 4 &&
-                magic[0] == 0x7F.toByte() &&
-                magic[1] == 'E'.code.toByte() &&
-                magic[2] == 'L'.code.toByte() &&
-                magic[3] == 'F'.code.toByte()
-            require(isElf && totalBytes > 1_000_000L) {
-                "Downloaded $normalized CLI binary is invalid (${totalBytes} bytes)"
-            }
-            tmpBinary.setReadable(true, true)
-            tmpBinary.setWritable(true, true)
-            tmpBinary.setExecutable(true, true)
-            return tmpBinary
-        } catch (e: Throwable) {
-            runCatching { tmpBinary.delete() }
-            throw e
-        } finally {
-            runCatching { conn?.disconnect() }
-        }
-    }
-
-    private fun ensureWorkspaceCliSymlinks(tool: String, target: File, launcherScript: File?) {
-        if (launcherScript != null && launcherScript.exists() && launcherScript.isFile) {
-            runCatching {
-                val original = launcherScript.readText(Charsets.UTF_8)
-                val upgraded = upgradeLauncherScriptVersion(original)
-                if (upgraded != original) {
-                    launcherScript.writeText(upgraded, Charsets.UTF_8)
-                    launcherScript.setExecutable(true, true)
-                }
-            }
-        }
-        val targets = listOf(
-            File(homeDir, ".gemini/antigravity/bin/$tool"),
-            File(bootstrapper.binDir, tool)
-        )
-        for (shim in targets) {
-            runCatching {
-                shim.parentFile?.mkdirs()
-                if (Files.isSymbolicLink(shim.toPath()) || shim.exists()) {
-                    Files.deleteIfExists(shim.toPath())
-                }
-                Os.symlink(target.absolutePath, shim.absolutePath)
-            }
-        }
-    }
-
-    private fun emitCompleted(generation: Long, pluginId: String, pluginName: String, message: String) {
-        submitJob?.cancel()
-        preparingWatchdogJob?.cancel()
-        preparingWatchdogJob = null
-        runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
-        if (generationCounter.get() == generation) {
-            _phase.value = PluginAuthPhase.Completed(pluginId, pluginName, message)
-        }
+    @Synchronized
+    private fun emitCompleted(generation: Long, pluginId: String, pluginName: String, message: String): Boolean {
+        if (generationCounter.get() != generation) return false
+        terminate()
+        _phase.value = PluginAuthPhase.Completed(pluginId, pluginName, message)
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { AccountProfileResolver.resolve(appContext, allowNetwork = true) }
         }
+        return true
     }
 
+    @Synchronized
     private fun emitError(generation: Long, pluginId: String, pluginName: String, message: String) {
-        submitJob?.cancel()
-        preparingWatchdogJob?.cancel()
-        preparingWatchdogJob = null
-        runCatching { AgySessionService.unregisterSession(appContext, PLUGIN_AUTH_SESSION_ID) }
-        if (generationCounter.get() == generation) {
-            _phase.value = PluginAuthPhase.Error(pluginId, pluginName, message)
-        }
+        if (generationCounter.get() != generation) return
+        terminate()
+        val safe = authErrorMessage(message, AppLocalization.isPortuguese(appContext))
+        _phase.value = PluginAuthPhase.Error(pluginId, pluginName, safe)
     }
 
     private fun tr(en: String, pt: String): String = AppLocalization.tr(appContext, en, pt)
-
-    private fun isFileUpdated(file: File, baselineMtime: Long, baselineLen: Long): Boolean {
-        if (!file.exists()) return false
-        return file.lastModified() > baselineMtime || file.length() != baselineLen
-    }
-
-    private fun snapshotAuthFiles(home: File): Map<String, Pair<Long, Long>> {
-        val map = LinkedHashMap<String, Pair<Long, Long>>()
-        val roots = listOf(
-            File(home, ".gemini/antigravity"),
-            File(home, ".config/gh")
-        )
-        for (root in roots) {
-            if (!root.exists()) continue
-            root.walkTopDown().maxDepth(4).forEach { f ->
-                if (!f.isFile) return@forEach
-                val lower = f.name.lowercase(Locale.ROOT)
-                if (lower.contains("token") || lower.contains("oauth") || lower.contains("cred") || lower == "hosts.yml") {
-                    map[f.absolutePath] = f.lastModified() to f.length()
-                }
-            }
-        }
-        return map
-    }
-
-    private fun hasAuthFilesChanged(home: File, baseline: Map<String, Pair<Long, Long>>): Boolean {
-        val current = snapshotAuthFiles(home)
-        return current.any { (path, pair) ->
-            val old = baseline[path]
-            pair.second > 0L && (old == null || pair.first > old.first || pair.second != old.second)
-        }
-    }
 
     private fun findAuthenticateActionOffset(cleaned: String): Int {
         val actionLine = cleaned.lines().lastOrNull {
@@ -1674,91 +1283,82 @@ class PluginAuthPtyManager(context: Context) {
             return defaultWorkspaceCliSpec(tool)
         }
 
+        private val versionLine = Regex("""(?m)^[ \t]*(?:export[ \t]+)?CLI_VERSION=["']?([0-9]{1,18})["']?[ \t]*\r?$""")
+        private val urlLine = Regex("""(?m)^[ \t]*(?:export[ \t]+)?BASE_URL=["']?([^"'\s]+)["']?[ \t]*\r?$""")
+
         internal fun upgradeLauncherScriptVersion(
             scriptText: String,
             minVersion: Long = MIN_STATIC_WORKSPACE_CLI_VERSION
         ): String {
-            val regex = Regex("""(?m)^CLI_VERSION=([0-9]+)\s*$""")
-            val match = regex.find(scriptText) ?: return scriptText
-            val current = match.groupValues.getOrNull(1)?.toLongOrNull() ?: return scriptText
-            return if (current < minVersion) {
-                regex.replaceFirst(scriptText, "CLI_VERSION=$minVersion")
-            } else {
-                scriptText
+            val current = versionLine.find(scriptText)?.groupValues?.get(1)?.toLongOrNull() ?: return scriptText
+            return if (current < minVersion) patchLauncher(scriptText, minVersion.toString()) else scriptText
+        }
+
+        /** Keep the skill launcher and the installed static executable on exactly the same version. */
+        internal fun patchLauncher(script: String, version: String): String {
+            require(version.toLongOrNull() != null)
+            val updated = versionLine.replace(script) { match ->
+                match.value.replace(match.groupValues[1], version)
+            }
+            return urlLine.replace(updated) { match ->
+                val original = match.groupValues[1]
+                if (original.removePrefix(WORKSPACE_CLI_BASE_PREFIX).trimEnd('/').toLongOrNull() != null &&
+                    original.startsWith(WORKSPACE_CLI_BASE_PREFIX)) {
+                    match.value.replace(original, "$WORKSPACE_CLI_BASE_PREFIX$version")
+                } else match.value
             }
         }
 
-        /**
-         * Returns true only for little-endian ELF64 files without a PT_INTERP program header
-         * (statically linked binaries that run cleanly inside Alpine musl PRoot without glibc).
-         */
-        internal fun isStaticallyLinkedElf64(file: File): Boolean = runCatching {
-            if (!file.exists() || !file.isFile || file.length() < 64L) return@runCatching false
-            java.io.RandomAccessFile(file, "r").use { raf ->
-                val ehdr = ByteArray(64)
-                raf.readFully(ehdr)
-                if (ehdr[0] != 0x7F.toByte() ||
-                    ehdr[1] != 'E'.code.toByte() ||
-                    ehdr[2] != 'L'.code.toByte() ||
-                    ehdr[3] != 'F'.code.toByte() ||
-                    ehdr[4] != 2.toByte() || // ELF64
-                    ehdr[5] != 1.toByte()    // Little-endian
-                ) {
-                    return@use false
-                }
-                val buf = java.nio.ByteBuffer.wrap(ehdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                val ePhoff = buf.getLong(32)
-                val ePhentsize = buf.getShort(54).toInt() and 0xFFFF
-                val ePhnum = buf.getShort(56).toInt() and 0xFFFF
-                if (ePhoff <= 0L || ePhentsize < 56 || ePhnum !in 1..128) return@use false
-                val fileLen = raf.length()
-                for (i in 0 until ePhnum) {
-                    val off = ePhoff + i.toLong() * ePhentsize.toLong()
-                    if (off + 4L > fileLen) return@use false
-                    raf.seek(off)
-                    val pTypeBytes = ByteArray(4)
-                    raf.readFully(pTypeBytes)
-                    val pType = java.nio.ByteBuffer.wrap(pTypeBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
-                    if (pType == 3) return@use false // PT_INTERP -> dynamically linked
-                }
-                true
-            }
-        }.getOrDefault(false)
+        internal fun isStaticallyLinkedElf64(file: File): Boolean = PluginCliCache.isStaticArm64(file)
 
         internal fun pickLastMeaningfulErrorLine(cleanedText: String): String? {
-            val allNonBlank = cleanedText.lines()
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-            if (allNonBlank.isEmpty()) return null
-            val filtered = allNonBlank.filter { line ->
+            val filtered = cleanedText.lineSequence().map { it.trim() }.filter { line ->
                 val lower = line.lowercase(Locale.ROOT)
-                !lower.startsWith("proot info") &&
-                    !lower.startsWith("proot warning") &&
-                    !lower.startsWith("fatal error: see ") &&
+                lower.isNotBlank() && !lower.startsWith("proot info") &&
+                    !lower.startsWith("proot warning") && !lower.startsWith("fatal error: see ") &&
                     !lower.contains("libproot.so --help")
+            }.toList()
+            val cause = filtered.lastOrNull { it.startsWith("proot error", ignoreCase = true) }
+            return (cause ?: filtered.lastOrNull())?.let { sanitizeForDisplay(it).take(240) }
+        }
+
+        internal fun authErrorMessage(raw: String, portuguese: Boolean): String {
+            val line = pickLastMeaningfulErrorLine(cleanAnsi(raw)).orEmpty()
+            val lower = line.lowercase(Locale.ROOT)
+            fun localized(en: String, pt: String) = if (portuguese) pt else en
+            return when {
+                listOf("invalid_grant", "invalid_token", "token expired", "token has expired",
+                    "expired_token", "re-login required", "revoked", "unauthorized", "http 401").any { it in lower } ->
+                    localized("Authorization expired or was revoked. Reconnect this plugin.",
+                        "A autorização expirou ou foi revogada. Reconecte este plugin.")
+                "parsing stored credentials" in lower || "invalid config file" in lower ->
+                    localized("Unable to read saved credentials. Check the plugin configuration and reconnect.",
+                        "Não foi possível ler as credenciais salvas. Verifique a configuração do plugin e reconecte.")
+                "permission denied" in lower || "eacces" in lower || "operation not permitted" in lower ->
+                    localized("Android denied execution. Repair PRoot and check the local environment.",
+                        "O Android negou a execução. Repare o PRoot e verifique o ambiente local.")
+                "sha-256" in lower || "invalid static arm64" in lower || "truncated cli" in lower ||
+                    "invalid download size" in lower || "invalid gh archive" in lower ->
+                    localized("The CLI download is damaged or incompatible with ARM64. Try downloading again.",
+                        "O download da CLI está corrompido ou é incompatível com ARM64. Baixe novamente.")
+                "proot error" in lower || "libproot.so --help" in raw.lowercase() ->
+                    localized("PRoot could not run the plugin. Repair the local environment and try again.",
+                        "O PRoot não conseguiu executar o plugin. Repare o ambiente local e tente novamente.")
+                "unable to resolve host" in lower || "timed out" in lower || "network is unreachable" in lower ||
+                    "connection refused" in lower || "no such host" in lower ->
+                    localized("Check your connection and try again.", "Verifique sua conexão e tente novamente.")
+                else -> line.ifBlank { localized("Could not sign in. Try again.", "Falha no login. Tente novamente.") }
             }
-            return (filtered.lastOrNull() ?: allNonBlank.lastOrNull())
-                ?.let { sanitizeForDisplay(it).take(160) }
         }
 
         internal fun parseWorkspaceLauncherScript(tool: String, scriptText: String): WorkspaceCliSpec? {
             val normalized = tool.trim().lowercase(Locale.ROOT)
-            val versionMatch = Regex("""(?m)^CLI_VERSION=([A-Za-z0-9._-]+)\s*$""").find(scriptText)
-            val version = versionMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            if (version.isEmpty()) return null
-            val baseMatch = Regex("""(?m)^BASE_URL=(\S+)\s*$""").find(scriptText)
-            val rawBase = baseMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            if (rawBase.isEmpty()) return null
-            val resolvedBase = rawBase
-                .replace("\${CLI_VERSION}", version)
-                .replace("\$CLI_VERSION", version)
-                .trimEnd('/')
-            if (!resolvedBase.startsWith("https://storage.googleapis.com/")) return null
-            return WorkspaceCliSpec(
-                tool = normalized,
-                version = version,
-                baseUrl = resolvedBase
-            )
+            if (!isWorkspaceCliPlugin(normalized)) return null
+            val version = versionLine.findAll(scriptText).singleOrNull()?.groupValues?.get(1) ?: return null
+            val base = urlLine.findAll(scriptText).singleOrNull()?.groupValues?.get(1) ?: return null
+            val resolved = base.replace("\${CLI_VERSION}", version).replace("\$CLI_VERSION", version).trimEnd('/')
+            if (resolved != "$WORKSPACE_CLI_BASE_PREFIX$version") return null
+            return WorkspaceCliSpec(normalized, version, resolved)
         }
 
         internal fun needsStartupPromptConfirm(cleaned: String): Boolean {
@@ -1770,6 +1370,12 @@ class PluginAuthPtyManager(context: Context) {
                 lower.contains("trust this folder")
         }
 
+        // --web still asks whether to configure Git when a PTY is present. Leave the
+        // user's Git configuration alone and go straight to the device code flow.
+        internal val githubDeviceAuthEnvironment = mapOf(
+            "GH_PROMPT_DISABLED" to "1", "NO_COLOR" to "1", "GH_BROWSER" to "echo",
+            "BROWSER" to "echo", "GODEBUG" to "netdns=go",
+        )
         const val GH_VERSION = "2.103.3"
         const val GH_DOWNLOAD_URL =
             "https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_arm64.tar.gz"
@@ -1892,6 +1498,11 @@ class PluginAuthPtyManager(context: Context) {
             return (host == "localhost" || host == "127.0.0.1") && port in 1..65535
         }
 
+        private fun needsAuthentication(row: String) = listOf(
+            "[auth needed]", "[auth expired]", "[expired]", "[unauthenticated]", "[reconnect]",
+            "[authentication required]", "[not authenticated]"
+        ).any { it in row }
+
         internal fun findMcpServerRowOffset(
             cleanedScreen: String,
             targetNames: List<String>
@@ -1912,7 +1523,7 @@ class PluginAuthPtyManager(context: Context) {
                 val lower = trimmed.lowercase(Locale.ROOT)
                 if (ignorePrefixes.any { lower.startsWith(it) }) continue
                 val looksLikeServerRow = lower.contains("[authed]") ||
-                    lower.contains("[auth needed]") ||
+                    needsAuthentication(lower) ||
                     lower.contains("connected") ||
                     lower.contains("disabled") ||
                     lower.contains("initializing") ||
@@ -1931,7 +1542,7 @@ class PluginAuthPtyManager(context: Context) {
             }
 
             if (rows.isEmpty()) return null
-            val matchIdx = rows.indexOfFirst { row ->
+            val matchIdx = rows.indexOfLast { row ->
                 val lower = row.lowercase(Locale.ROOT)
                 normalizedTargets.any { target ->
                     Regex("""(^|[\s>_:•✓✗\-/])${Regex.escape(target)}([\s:(\[_]|$)""").containsMatchIn(lower)
@@ -1940,7 +1551,7 @@ class PluginAuthPtyManager(context: Context) {
             if (matchIdx == -1) return null
             val matchedRow = rows[matchIdx].lowercase(Locale.ROOT)
             val isAuthed = matchedRow.contains("[authed]")
-            val needsAuth = matchedRow.contains("[auth needed]")
+            val needsAuth = needsAuthentication(matchedRow)
             return McpRowMatch(
                 offsetFromSelected = matchIdx - selectedIdx,
                 isAlreadyAuthed = isAuthed,
@@ -1954,6 +1565,7 @@ class PluginAuthPtyManager(context: Context) {
                     Regex("""([?&](?:code|state|client_secret|access_token|refresh_token|id_token)=)[^&\s"'<>]+""", RegexOption.IGNORE_CASE),
                     "$1[REDACTED]"
                 )
+                .replace(Regex("""(?i)(["']?(?:client_secret|access_token|oauth_token|refresh_token|id_token|token|accessToken|refreshToken)["']?\s*[:=]\s*["']?)[^&\s"',}]+"""), "$1[REDACTED]")
                 .replace(Regex("""Bearer\s+[A-Za-z0-9_\-.]+""", RegexOption.IGNORE_CASE), "Bearer [REDACTED]")
                 .replace(Regex("""ya29\.[A-Za-z0-9_\-]+"""), "ya29.[REDACTED]")
                 .replace(Regex("""gh[pousr]_[A-Za-z0-9_]+"""), "[REDACTED]")
@@ -1961,14 +1573,20 @@ class PluginAuthPtyManager(context: Context) {
         }
 
         internal fun isAuthSuccessOutput(cleaned: String): Boolean {
-            val lower = cleaned.lowercase(Locale.ROOT)
-            return lower.contains("oauth: authenticated successfully") ||
-                lower.contains("logged in to github.com") ||
-                lower.contains("logged in as:") ||
-                lower.contains("authentication status: logged in") ||
-                lower.contains("authentication complete") ||
-                lower.contains("successfully authenticated") ||
-                lower.contains("authenticated as ")
+            for (line in cleaned.lines().asReversed()) {
+                val lower = line.lowercase(Locale.ROOT)
+                if (listOf("not authenticated", "not logged in", "not successfully", "unauthenticated",
+                        "authentication failed", "authentication error", "invalid_grant", "token expired",
+                        "no longer authenticated", "logged out", "revoked", "re-login required").any { it in lower }) return false
+                if (lower.contains("oauth: authenticated successfully") ||
+                    lower.contains("logged in to github.com") ||
+                    lower.contains("logged in as:") ||
+                    lower.contains("authentication status: logged in") ||
+                    lower.contains("authentication complete") ||
+                    lower.contains("successfully authenticated") ||
+                    lower.contains("authenticated as ")) return true
+            }
+            return false
         }
     }
 }

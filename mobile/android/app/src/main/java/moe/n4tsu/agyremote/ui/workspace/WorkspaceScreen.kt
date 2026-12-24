@@ -519,21 +519,37 @@ private fun Header(vm: WorkspaceViewModel, onMenu: () -> Unit, onSheet: (Sheet) 
         if (!LocalSidebarPinned.current) {
             GlassCircleButton(Metrics.HEADER_BUTTON.dp, onMenu, contentDescription = stringResource(R.string.menu)) { moe.n4tsu.agyremote.ui.components.MenuIcon() }
         }
-        // Title button: "Agy" + model short name + chevron + online dot.
-        // The title takes the free width (left-aligned) so the trailing buttons sit at the edge.
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-        val modelLabel = stringResource(R.string.model_label_a11y, vm.selectedModel?.name.orEmpty())
-        Row(
-            Modifier.semantics(mergeDescendants = true) { contentDescription = modelLabel }
-                .plainClickable { onSheet(Sheet.MODEL) }.padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.brand), style = AppType.headerBrand.copy(color = c.onSurface))
-            val model = vm.selectedModel?.compactTitle.orEmpty()
-            if (model.isNotEmpty()) ShrinkingText(model, AppType.headerModel.copy(color = c.onSurfaceVariant), Modifier.padding(start = 5.dp).weight(1f, fill = false))
-            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.padding(start = 6.dp).size(14.dp), tint = c.onSurfaceVariant)
-            if (vm.status == DeviceStatus.CONNECTED) Box(Modifier.padding(start = 5.dp).size(6.dp).background(c.primary, CircleShape))
-        }
+        // On narrow screens share the available width between two lines. Keep all actions visible.
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            val model = vm.selectedModel
+            val effort = vm.selectedEffort?.name?.takeIf { vm.isLocalSelected }
+            val label = stringResource(R.string.model_label_a11y, listOfNotNull(model?.name, effort).joinToString(" · "))
+            val stacked = vm.isLocalSelected && model != null && maxWidth < 220.dp && LocalDensity.current.fontScale <= 1.25f
+            Column(
+                Modifier.semantics(mergeDescendants = true) { contentDescription = label }
+                    .plainClickable { onSheet(Sheet.MODEL) },
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.brand), style = AppType.headerBrand.copy(color = c.onSurface), maxLines = 1)
+                    val summary = if (stacked) effort.orEmpty() else listOfNotNull(model?.compactTitle, effort).joinToString(" · ")
+                    if (summary.isNotEmpty()) {
+                        ShrinkingText(
+                            summary,
+                            if (stacked) AppType.sans(12.5f, FontWeight.Medium, c.connectedGreen)
+                            else AppType.headerModel.copy(color = c.onSurfaceVariant),
+                            Modifier.padding(start = 5.dp).weight(1f, fill = false),
+                        )
+                    }
+                    Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.padding(start = 4.dp).size(14.dp), tint = c.onSurfaceVariant)
+                    if (vm.status == DeviceStatus.CONNECTED) {
+                        Box(Modifier.padding(start = 4.dp).size(6.dp).background(c.connectedGreen, CircleShape))
+                    }
+                }
+                if (stacked) {
+                    ShrinkingText(model.compactTitle, AppType.sans(13f, color = c.onSurfaceVariant), Modifier.fillMaxWidth())
+                }
+            }
         }
         AnimatedContent(
             vm.isEmptyChat,

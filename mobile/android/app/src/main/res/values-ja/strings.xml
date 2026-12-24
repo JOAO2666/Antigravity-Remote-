@@ -14,10 +14,10 @@
     <string name="flow_phone">スマートフォン</string>
     <string name="locked_until_phone">スマートフォンに届くまでロックされます</string>
     <string name="relay_alert_title">リレーを使用しますか？</string>
-    <string name="relay_alert_text">%sに直接接続できません。AGY Remoteは公開リレーを経由して接続できます。エンドツーエンド暗号化は維持されます。</string>
+    <string name="relay_alert_text">%sに直接接続できません。AGYは公開リレーを経由して接続できます。エンドツーエンド暗号化は維持されます。</string>
     <string name="relay_alert_allow">リレーを使用</string>
     <string name="error_generic">エラーが発生しました</string>
-    <string name="protocol_update_app">このコンピューターのコネクタを使用するには、AGY Remoteをアップデートしてください。</string>
+    <string name="protocol_update_app">このコンピューターのコネクタを使用するには、AGYをアップデートしてください。</string>
     <string name="protocol_update_connector">このアプリを使用するには、コンピューターのagy-connectorをアップデートしてください。</string>
     <string name="low_limit_x">プラン上限まで残り%d%%</string>
     <string name="open_in_cli_short">CLIで開く</string>

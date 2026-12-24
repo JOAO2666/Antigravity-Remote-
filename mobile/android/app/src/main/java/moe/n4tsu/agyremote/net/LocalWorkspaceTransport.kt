@@ -21,6 +21,7 @@ import com.androidworkspace.runtime.OpenCodeModelRepository
 import com.androidworkspace.service.AppSettings
 import com.androidworkspace.service.ConversationManager
 import com.androidworkspace.service.EngineType
+import com.androidworkspace.service.ExternalSession
 import com.androidworkspace.service.WorkspaceManager
 import com.androidworkspace.ui.chat.ActionResolver
 import com.androidworkspace.ui.i18n.AppLocalization
@@ -30,7 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -78,6 +79,32 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
     fun setListeners(onSetupNeeded: () -> Unit, onAuthNeeded: () -> Unit) {
         localSetupNeededListener = onSetupNeeded
         localAuthNeededListener = onAuthNeeded
+    }
+
+    // Separate from turn.start: also delivered for turns run by tasks and deletes from Workspaces.
+    val chatEvents = ConversationManager.changes.map { change ->
+        JSONObject().put("event", "chats.changed").put("chatId", change.id).put("deleted", change.deleted)
+    }
+
+    /** Explicit selection only. Background chat.open requests must not cancel a running CLI. */
+    suspend fun selectConversation(id: String): Boolean = selectConversation(id, conversationManager.externalSession(id))
+
+    private suspend fun selectConversation(id: String, saved: ExternalSession?): Boolean {
+        val before = appSettings.selectedEngine.value
+        if (streamManager.isGenerating.value) return false
+        if (saved == null && !before.isExternalCli) return false
+        if (saved == null && conversationManager.getTranscriptFingerprint(id) == null) return false
+        if (id != streamManager.conversationId.value || (saved?.engine ?: EngineType.AGY) != before) {
+            streamManager.switchConversation(id, onlyIfIdle = true)
+        }
+        return before != appSettings.selectedEngine.value
+    }
+
+    internal suspend fun deleteConversation(id: String): Boolean = streamManager.deleteConversation(id)
+
+    internal suspend fun exportMarkdown(id: String): String? {
+        if (conversationManager.getTranscriptFingerprint(id) == null) return null
+        return conversationManager.exportTranscriptMarkdown(id)
     }
 
     fun isAnyEngineInstalled(): Boolean = runCatching {
@@ -234,6 +261,25 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         }
         streamCancelled.remove(requestId)
 
+        val requestedChatId = params.optString("chatId").takeIf { it.isNotEmpty() && it != "null" }
+        if (streamManager.isGenerating.value) {
+            onEvent(JSONObject().put("event", "turn.failed").put("error", JSONObject()
+                .put("code", "local_busy").put("message", AppLocalization.tr(appContext,
+                    "Wait for the current local turn to finish.", "Aguarde o fim do turno local atual."))))
+            return 1
+        }
+        val saved = requestedChatId?.let { runBlocking(Dispatchers.IO) { conversationManager.externalSession(it) } }
+        // A stale folder in the UI or a forged transcript cannot redirect a resumed CLI.
+        if (saved != null && runBlocking(Dispatchers.IO) {
+                workspaceManager.listWorkspaces().none { it.exists && it.path == saved.workspace }
+            }) {
+            onEvent(JSONObject().put("event", "turn.failed").put("error", JSONObject()
+                .put("code", "local_workspace_missing").put("message", AppLocalization.tr(appContext,
+                    "Restore access to this chat’s project before continuing.",
+                    "Restaure o acesso ao projeto desta conversa antes de continuar."))))
+            return 1
+        }
+        val switched = requestedChatId != null && runBlocking(Dispatchers.IO) { selectConversation(requestedChatId, saved) }
         if (!isActiveEngineReady()) {
             onEvent(
                 JSONObject()
@@ -249,13 +295,13 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             return 1
         }
 
-        val requestedChatId = params.optString("chatId").takeIf { it.isNotEmpty() && it != "null" }
-        val requestedFolder = params.optString("folder").takeIf { it.isNotEmpty() && it != "null" }
+        val requestedFolder = saved?.workspace ?: params.optString("folder").takeIf { it.isNotEmpty() && it != "null" }
         val rawText = params.optString("text")
         val attachments = params.optJSONArray("attachments") ?: JSONArray()
         val opts = params.optJSONObject("options")
 
-        opts?.let {
+        // Stale UI options from another engine must not replace the restored preferences.
+        opts?.takeUnless { switched }?.let {
             it.optString("model").takeIf { v -> v.isNotEmpty() && v != "null" }?.let { m -> applyOption("model", m) }
             it.optString("effort").takeIf { v -> v.isNotEmpty() && v != "null" }?.let { e -> applyOption("effort", e) }
             it.optString("mode").takeIf { v -> v.isNotEmpty() && v != "null" }?.let { md -> applyOption("mode", md) }
@@ -287,14 +333,16 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 val baselineTurnUsage = streamManager.latestTurnTokenUsage.value
                 var sentChatId = requestedChatId ?: streamManager.conversationId.value
                 var emittedChatEvent = false
-                var emittedTextLen = 0
-                var emittedThinkLen = 0
+                val emittedText = mutableMapOf<String, Int>()
+                val emittedThinking = mutableMapOf<String, Int>()
+                val emittedNotices = mutableSetOf<String>()
                 val emittedSteps = HashMap<String, String>()
                 var lastPlanJson = ""
                 var lastContextUsed = -1L
                 var lastEmittedUsageSig = ""
                 var finalTurnUsage: TokenUsage? = null
                 var finalDurationSec: Double? = null
+                val externalTurn = appSettings.selectedEngine.value.isExternalCli
                 var sawGenerating = false
                 var emittedAuthAlert = false
 
@@ -393,6 +441,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                         }
 
                         // Emit new agent / tool deltas.
+                        // Read completion first, so a final text delta cannot slip between the
+                        // message snapshot and the decision to stop polling.
+                        val generating = streamManager.isGenerating.value
                         val newMsgs = streamManager.messages.value.filter { it.id !in existingIds }
                         for (m in newMsgs) {
                             when (m) {
@@ -407,19 +458,22 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                                 }
                                 is ChatMessage.Agent -> {
                                     val think = m.thinking.orEmpty()
-                                    if (think.length > emittedThinkLen) {
-                                        val delta = think.substring(emittedThinkLen)
-                                        emittedThinkLen = think.length
+                                    val thinkStart = emittedThinking[m.id] ?: 0
+                                    if (think.length > thinkStart) {
+                                        val delta = think.substring(thinkStart)
+                                        emittedThinking[m.id] = think.length
                                         onEvent(JSONObject().put("event", "turn.thinking").put("text", delta))
                                     }
-                                    if (m.content.length > emittedTextLen) {
-                                        val delta = m.content.substring(emittedTextLen)
-                                        emittedTextLen = m.content.length
+                                    val textStart = emittedText[m.id] ?: 0
+                                    if (m.content.length > textStart) {
+                                        val separator = if (textStart == 0 && emittedText.isNotEmpty()) "\n\n" else ""
+                                        val delta = separator + m.content.substring(textStart)
+                                        emittedText[m.id] = m.content.length
                                         onEvent(JSONObject().put("event", "turn.text").put("text", delta))
                                     }
                                 }
                                 is ChatMessage.SystemNotice -> {
-                                    if (m.isError) {
+                                    if (m.isError && emittedNotices.add(m.id)) {
                                         onEvent(
                                             JSONObject()
                                                 .put("event", "turn.notice")
@@ -433,7 +487,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                         }
                         captureUsage(newMsgs.filterIsInstance<ChatMessage.Agent>().lastOrNull(), emitLive = true)
 
-                        val generating = streamManager.isGenerating.value
+                        // External sendUserPrompt sets generating synchronously, even for a
+                        // tool-only or very fast turn that finished before our first poll.
+                        if (externalTurn && !generating) break
                         if (generating) sawGenerating = true
                         val elapsed = System.currentTimeMillis() - startedAtMs
                         if ((sawGenerating && !generating) || (!sawGenerating && elapsed > 4_000L && newMsgs.any { it is ChatMessage.Agent && !it.isStreaming })) {
@@ -457,7 +513,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 captureUsage(finalAgent, emitLive = false)
 
                 emitChatIfKnown()
-                if (!emittedChatEvent) {
+                // Only Antigravity can resolve a temporary local ID. A failed external CLI
+                // without a session must leave the draft unbound, never a phantom drawer item.
+                if (!emittedChatEvent && !externalTurn) {
                     val fallbackId = sentChatId ?: "local-${System.currentTimeMillis()}"
                     onEvent(
                         JSONObject()
@@ -471,7 +529,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     onEvent(JSONObject().put("event", "turn.stopped"))
                 } else {
                     val engineErr = streamManager.engineError.value
-                    if (!engineErr.isNullOrBlank() && emittedTextLen == 0) {
+                    if (!engineErr.isNullOrBlank() && emittedText.isEmpty()) {
                         onEvent(
                             JSONObject()
                                 .put("event", "turn.failed")
@@ -574,7 +632,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             "compact" to "Compact conversation context",
             "init" to "Create AGENTS.md for workspace",
         )
-        val cmdArr = JSONArray(cmds.map { (n, d) -> JSONObject().put("name", n).put("description", d) })
+        val cmdArr = JSONArray(cmds.filter { (name, _) -> name != "effort" || engine == EngineType.OPENCODE }.map { (n, d) -> JSONObject().put("name", n).put("description", d) })
 
         val engineVersion = when (engine) {
             EngineType.AGY -> appSettings.cachedEngineVersion.value.ifBlank { EngineUpdateManager.CURRENT_ENGINE_VERSION }
@@ -615,61 +673,49 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
 
     private fun effortLabel(id: String): String = when (id.lowercase()) {
         "default" -> com.androidworkspace.ui.i18n.AppLocalization.tr(appContext, "Default", "Padrão")
-        "minimal" -> "Minimal"
-        "low" -> "Low"
-        "medium" -> "Medium"
-        "high" -> "High"
-        "xhigh" -> "XHigh"
-        "max" -> "Max"
+        "minimal" -> AppLocalization.tr(appContext, "Minimal", "Mínimo")
+        "low" -> AppLocalization.tr(appContext, "Low", "Baixo")
+        "medium" -> AppLocalization.tr(appContext, "Medium", "Médio")
+        "high" -> AppLocalization.tr(appContext, "High", "Alto")
+        "xhigh" -> AppLocalization.tr(appContext, "XHigh", "Muito alto")
+        "max" -> AppLocalization.tr(appContext, "Max", "Máximo")
         else -> id.replaceFirstChar { it.uppercase() }
     }
 
     private fun buildModelsJson(engine: EngineType): JSONArray {
-        val defaultEfforts = JSONArray(
-            listOf("low", "medium", "high", "xhigh")
-                .map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) }
-        )
-        val openCodeEfforts = JSONArray(
-            listOf("default", "low", "medium", "high", "xhigh", "max")
-                .map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) }
-        )
+        // AGY encodes its tier in the model ID. Only OpenCode consumes #variant.
+        val openCodeEfforts = JSONArray(AppSettings.VALID_OPENCODE_EFFORTS.map { id ->
+            JSONObject().put("id", id).put("name", effortLabel(id))
+        })
         val arr = JSONArray()
         when (engine) {
             EngineType.AGY -> {
                 val list = modelRepo.availableModels.value.ifEmpty { DynamicModelRepository.STATIC_FALLBACK_MODELS }
                 for (m in list) {
-                    val tiers = DynamicModelRepository.supportedEffortTiers(m.id)
-                    val modelEfforts = if (tiers.size > 1) {
-                        JSONArray(tiers.map { id -> JSONObject().put("id", id).put("name", effortLabel(id)) })
-                    } else {
-                        JSONArray()
-                    }
                     arr.put(
                         JSONObject()
                             .put("id", m.id)
                             .put("name", m.displayName)
-                            .put("efforts", modelEfforts)
+                            .put("efforts", JSONArray())
                     )
                 }
             }
             EngineType.OPENCODE -> {
                 val list = openCodeModelRepo.models.value
-                if (list.isNotEmpty()) {
-                    for (m in list.take(80)) {
-                        arr.put(
-                            JSONObject()
-                                .put("id", m.id)
-                                .put("name", if (m.isFree) "${m.displayName} (Free)" else m.displayName)
-                                .put("efforts", JSONArray(openCodeEfforts.toString()))
-                        )
-                    }
-                } else {
-                    arr.put(
-                        JSONObject()
-                            .put("id", "opencode/default")
-                            .put("name", "OpenCode Default")
-                            .put("efforts", JSONArray(openCodeEfforts.toString()))
-                    )
+                val selected = appSettings.openCodeModel.value.substringBefore('#')
+                for (m in list) {
+                    val name = if (m.isFree) AppLocalization.tr(appContext,
+                        "${m.displayName} (Free)", "${m.displayName} (Grátis)") else m.displayName
+                    arr.put(JSONObject().put("id", m.id).put("name", name).put("efforts", openCodeEfforts))
+                }
+                // Keep a configured provider/model selectable while offline or outside models.dev.
+                if (selected.isNotBlank() && selected != "opencode/default" && list.none { it.id == selected }) {
+                    arr.put(JSONObject().put("id", selected).put("name", selected).put("efforts", openCodeEfforts))
+                }
+                if (arr.length() == 0) {
+                    arr.put(JSONObject().put("id", "opencode/default")
+                        .put("name", AppLocalization.tr(appContext, "OpenCode Default", "OpenCode padrão"))
+                        .put("efforts", openCodeEfforts))
                 }
             }
             EngineType.CODEX -> {
@@ -680,7 +726,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     "gpt-4.1" to "GPT-4.1",
                 )
                 for ((id, name) in codexModels) {
-                    arr.put(JSONObject().put("id", id).put("name", name).put("efforts", defaultEfforts))
+                    arr.put(JSONObject().put("id", id).put("name", name).put("efforts", JSONArray()))
                 }
             }
         }
@@ -689,7 +735,13 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
 
     private fun currentOptionsJson(): JSONObject {
         val engine = appSettings.selectedEngine.value
-        val model = appSettings.modelForEngine(engine).ifBlank { AppSettings.DEFAULT_MODEL }
+        val model = when (engine) {
+            EngineType.AGY -> appSettings.selectedModel.value.ifBlank { AppSettings.DEFAULT_MODEL }
+            EngineType.OPENCODE -> appSettings.openCodeModel.value.substringBefore('#').ifBlank {
+                openCodeModelRepo.models.value.firstOrNull()?.id ?: "opencode/default"
+            }
+            EngineType.CODEX -> appSettings.codexModel.value.ifBlank { "gpt-5-codex" }
+        }
         val mode = when (AppSettings.normalizeExecutionMode(appSettings.executionMode.value)) {
             "plan" -> "plan"
             "accept-edits" -> "accept-edits"
@@ -699,11 +751,12 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         }
         return JSONObject()
             .put("model", model)
-            .put("effort", appSettings.effortForEngine(engine))
+            .put("effort", if (engine == EngineType.OPENCODE) appSettings.openCodeEffort.value else JSONObject.NULL)
             .put("mode", mode)
     }
 
-    private fun applyOption(option: String, value: String) {
+    /** Keep local preferences in tap order. No network, PTY or binder round trip is involved. */
+    internal fun applyOption(option: String, value: String) {
         when (option) {
             "model" -> when (appSettings.selectedEngine.value) {
                 EngineType.AGY -> appSettings.setModel(value)
@@ -712,7 +765,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             }
             "effort" -> when (appSettings.selectedEngine.value) {
                 EngineType.OPENCODE -> appSettings.setOpenCodeEffort(value)
-                else -> appSettings.setReasoningEffort(value)
+                else -> Unit
             }
             "mode" -> {
                 appSettings.setExecutionMode(value)
@@ -738,7 +791,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 JSONObject()
                     .put("id", c.id)
                     .put("title", c.title.ifBlank { c.firstUserPrompt.take(48).ifBlank { "New chat" } })
-                    .put("folder", folder)
+                    .put("folder", c.workspacePath ?: folder)
                     .put("updated", Instant.ofEpochMilli(c.lastModified).toString())
                     .put("state", state)
                     .put("revision", c.turnCount.toString())
@@ -755,7 +808,8 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             runCatching { conversationManager.loadConversationMessages(chatId) }.getOrDefault(emptyList())
         }
         val wireMessages = convertMessagesToWire(chatMessages, isActive && streamManager.isGenerating.value)
-        val used = streamManager.sessionTokenUsage.value.totalTokens.toLong()
+        val used = if (isActive) streamManager.sessionTokenUsage.value.totalTokens.toLong()
+            else StreamJsonManager.computeTokenUsageSummary(chatMessages).first.totalTokens.toLong()
         return JSONObject()
             .put("chatId", chatId)
             .put("state", if (isActive && streamManager.isGenerating.value) "running" else "idle")

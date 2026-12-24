@@ -25,6 +25,10 @@ import com.androidworkspace.service.AppSettings
 import com.androidworkspace.service.ChatLogger
 import com.androidworkspace.service.ConversationManager
 import com.androidworkspace.service.EngineType
+import com.androidworkspace.service.ExternalSession
+import com.androidworkspace.service.ExternalTurn
+import com.androidworkspace.service.WorkspaceManager
+import com.androidworkspace.ui.i18n.AppLocalization
 import com.androidworkspace.service.SafUriUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -255,7 +259,7 @@ class StreamJsonManager private constructor(
     @Volatile private var activeEngineType: EngineType = AppSettings.getInstance(context).selectedEngine.value
     @Volatile private var activeOpenCodeSessionId: String? = null
     @Volatile private var activeCodexThreadId: String? = null
-    private val knownCodexThreadIds = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val conversations = ConversationManager(context)
     private val openCodeAdapter by lazy { OpenCodeStreamAdapter(context) }
     private val codexAdapter by lazy { CodexStreamAdapter(context) }
     private var openCodeTurnJob: Job? = null
@@ -536,6 +540,7 @@ class StreamJsonManager private constructor(
                 val previousWorkspace = lastObservedWorkspace
                 lastObservedWorkspace = newWorkspace
                 if (previousWorkspace != null && newWorkspace != previousWorkspace) {
+                    if (newWorkspace == activeWorkspace) return@collect
                     if (_isGenerating.value) {
                         deferredRestartPending = true
                         deferredWorkspaceSwitchPending = true
@@ -546,6 +551,8 @@ class StreamJsonManager private constructor(
                         Log.i(TAG, "Workspace changed ($previousWorkspace -> $newWorkspace). Clearing stale session state.")
                         withContext(Dispatchers.IO) {
                             sessionMutex.withLock {
+                                // A drawer selection may have restored this workspace while the collector waited.
+                                if (newWorkspace != appSettings.activeWorkspace.value || newWorkspace == activeWorkspace) return@withLock
                                 val wasAlive = process != null && isProcessAlive(process)
                                 val currentEngine = appSettings.selectedEngine.value
                                 stopSessionLocked()
@@ -585,6 +592,7 @@ class StreamJsonManager private constructor(
                 if (newEngine != lastObservedEngine) {
                     val previous = lastObservedEngine
                     lastObservedEngine = newEngine
+                    if (newEngine == activeEngineType) return@collect
                     if (_isGenerating.value) {
                         deferredEngineSwitchPending = true
                         logger.logSettings("DEFERRED_ENGINE_CHANGE", "${previous.id} -> ${newEngine.id} (queued, generating)")
@@ -601,6 +609,7 @@ class StreamJsonManager private constructor(
                         try {
                             withContext(Dispatchers.IO) {
                                 sessionMutex.withLock {
+                                    if (newEngine != appSettings.selectedEngine.value || newEngine == activeEngineType) return@withLock
                                     stopSessionLocked()
                                     activeEngineType = newEngine
                                     clearExternalSessionIdsLocked(keepEngine = newEngine)
@@ -2845,25 +2854,44 @@ class StreamJsonManager private constructor(
     /**
      * Resets the active session and connects to a target conversation.
      */
-    suspend fun switchConversation(conversationId: String?) = withContext(Dispatchers.IO) {
+    suspend fun switchConversation(conversationId: String?, onlyIfIdle: Boolean = false) = withContext(Dispatchers.IO) {
         sessionMutex.withLock {
+            if (onlyIfIdle && _isGenerating.value) return@withContext
             val appSettings = AppSettings.getInstance(context)
-            val currentEngine = appSettings.selectedEngine.value
+            val id = conversationId?.trim()?.takeIf { it.isNotBlank() }
+            val external = id?.let { conversations.externalSession(it) }
+            val currentEngine = when {
+                external != null -> external.engine
+                id != null && conversations.getTranscriptFingerprint(id) != null -> EngineType.AGY
+                else -> appSettings.selectedEngine.value
+            }
             if (currentEngine.isExternalCli) {
                 activeLinkedTodo = null
                 clearQueuedPrompts()
                 stopSessionLocked()
-                cleanupPendingAudio(deletePreserved = true)
-                clearMessages()
-                val trimmedId = conversationId?.trim()?.takeIf { it.isNotBlank() }
-                when (currentEngine) {
-                    EngineType.OPENCODE -> activeOpenCodeSessionId = trimmedId?.takeIf { it.startsWith("ses_") }
-                    EngineType.CODEX -> activeCodexThreadId = trimmedId?.takeIf { knownCodexThreadIds.contains(it) }
-                    EngineType.AGY -> Unit
+                clearTranscriptStateLocked()
+                clearExternalSessionIdsLocked()
+                activeEngineType = currentEngine
+                if (appSettings.selectedEngine.value != currentEngine) appSettings.setSelectedEngine(currentEngine)
+                // A transcript cannot grant access to a new path. Only restore registered workspaces.
+                val savedPath = external?.workspace
+                if (savedPath != null && savedPath != appSettings.activeWorkspace.value &&
+                    WorkspaceManager(context).listWorkspaces().any { it.path == savedPath && it.exists }
+                ) {
+                    appSettings.setActiveWorkspace(savedPath)
                 }
+                activeWorkspace = appSettings.activeWorkspace.value
+                activeOpenCodeSessionId = id?.takeIf { currentEngine == EngineType.OPENCODE && ExternalSession.accepts(currentEngine, it) }
+                activeCodexThreadId = external?.takeIf { currentEngine == EngineType.CODEX }?.id
                 _conversationId.value = externalSessionIdFor(currentEngine)
-                _sessionTokenUsage.value = TokenUsage()
-                _latestTurnTokenUsage.value = TokenUsage()
+                _activeModel.value = appSettings.modelForEngine(currentEngine)
+                _engineError.value = null
+                _conversationId.value?.let { sessionId ->
+                    val history = conversations.loadConversationMessages(sessionId)
+                    seedEmittedUsageFromHistory(history)
+                    updateMessages { history }
+                    recalculateSessionTokenUsage()
+                }
                 return@withContext
             }
             activeLinkedTodo = null
@@ -2877,7 +2905,9 @@ class StreamJsonManager private constructor(
                 count++
             }
             clearMessages()
-            activeOpenCodeSessionId = null
+            clearExternalSessionIdsLocked()
+            activeEngineType = EngineType.AGY
+            if (appSettings.selectedEngine.value != EngineType.AGY) appSettings.setSelectedEngine(EngineType.AGY)
             val agyConversationId = conversationId?.trim()?.takeIf {
                 it.isNotBlank() && !it.startsWith("ses_")
             }
@@ -3095,6 +3125,24 @@ class StreamJsonManager private constructor(
         _latestTurnTokenUsage.value = TokenUsage()
     }
 
+    /** Serialize removal with the last CLI callback. A running turn must never recreate a deleted chat. */
+    suspend fun deleteConversation(id: String): Boolean = withContext(Dispatchers.IO) {
+        sessionMutex.withLock {
+            val settings = AppSettings.getInstance(context)
+            val active = _conversationId.value == id
+            if (active && _isGenerating.value) return@withLock false
+            if (conversations.getTranscriptFingerprint(id) == null) return@withLock false
+            if (active) {
+                clearQueuedPrompts()
+                stopSessionLocked()
+                clearTranscriptStateLocked()
+                clearExternalSessionIdsLocked()
+            }
+            if (settings.targetConversationId.value == id) settings.setTargetConversation(null)
+            conversations.deleteConversation(id)
+        }
+    }
+
     /**
      * Resets conversation messages and restarts a fresh session with no conversation history
      * only if a live engine process was running and credentials are present.
@@ -3238,6 +3286,16 @@ class StreamJsonManager private constructor(
                 var turnFinalResponse = ""
                 var turnIsError = false
 
+                // Pin the root session. Child-tool events must never redirect the next turn.
+                var sessionId = sessionIdAtStart
+                fun bindSession(id: String?) {
+                    if (sessionId != null || id == null || !ExternalSession.accepts(engine, id) ||
+                        activeEngineType != engine || sessionGeneration.get() != generation) return
+                    sessionId = id
+                    if (engine == EngineType.OPENCODE) activeOpenCodeSessionId = id else activeCodexThreadId = id
+                    _conversationId.value = id
+                }
+
                 val onText: (String) -> Unit = { delta ->
                     if (sessionGeneration.get() == generation) {
                         handleOpenCodeTextDelta(delta, turnId)
@@ -3273,15 +3331,7 @@ class StreamJsonManager private constructor(
                             model = model,
                             effort = appSettings.openCodeEffort.value,
                             workingDir = workingDir.absolutePath,
-                            onSessionId = { sid ->
-                                if (sessionGeneration.get() == generation &&
-                                    activeEngineType == EngineType.OPENCODE &&
-                                    sid.startsWith("ses_")
-                                ) {
-                                    activeOpenCodeSessionId = sid
-                                    _conversationId.value = sid
-                                }
-                            },
+                            onSessionId = ::bindSession,
                             onTextDelta = onText,
                             onReasoningDelta = onReasoning,
                             onToolUse = { event ->
@@ -3296,6 +3346,7 @@ class StreamJsonManager private constructor(
                             },
                             onError = onErr
                         )
+                        bindSession(res.sessionId)
                         turnUsage = res.usage
                         turnFinalResponse = res.finalResponse
                         turnIsError = res.isError
@@ -3306,13 +3357,7 @@ class StreamJsonManager private constructor(
                             threadId = sessionIdAtStart,
                             model = model,
                             workingDir = workingDir.absolutePath,
-                            onThreadId = { tid ->
-                                if (sessionGeneration.get() == generation && activeEngineType == EngineType.CODEX) {
-                                    knownCodexThreadIds.add(tid)
-                                    activeCodexThreadId = tid
-                                    _conversationId.value = tid
-                                }
-                            },
+                            onThreadId = ::bindSession,
                             onTextDelta = onText,
                             onReasoningDelta = onReasoning,
                             onToolUse = { event ->
@@ -3340,12 +3385,7 @@ class StreamJsonManager private constructor(
                             },
                             onError = onErr
                         )
-                        res.threadId?.takeIf { it.isNotBlank() }?.let { tid ->
-                            knownCodexThreadIds.add(tid)
-                            if (sessionGeneration.get() == generation && activeEngineType == EngineType.CODEX) {
-                                activeCodexThreadId = tid
-                            }
-                        }
+                        bindSession(res.threadId)
                         turnUsage = res.usage
                         turnFinalResponse = res.finalResponse
                         turnIsError = res.isError
@@ -3388,6 +3428,38 @@ class StreamJsonManager private constructor(
                             thinking = null,
                             isThinking = false
                         )
+                    } else if (turnMessages.any { it is ChatMessage.Tool }) {
+                        // Tool-only replies still carry a billable duration and token usage.
+                        addMessage(ChatMessage.Agent(content = "", isStreaming = false, durationSeconds = durationSec,
+                            usage = turnUsage, modelTier = resolvedModelTier))
+                    }
+
+                    // Commit before publishing the idle state, including turns started outside the composer.
+                    val completedId = sessionId
+                    if (completedId != null) {
+                        val turn = ExternalTurn.fromMessages(
+                            ExternalSession(engine, completedId, workingDir.absolutePath),
+                            prompt, scopeMessagesToCurrentTurn(_messages.value), turnFinalResponse, model, turnUsage, durationSec
+                        )
+                        try {
+                            conversations.saveExternalTurn(turn)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            logger.logError("SAVE_TURN", "Could not persist ${engine.displayName} turn (${e.javaClass.simpleName})", null)
+                            addSystemNotice(AppLocalization.tr(context,
+                                "Could not save this turn. Check available storage.",
+                                "Não foi possível salvar este turno. Confira o espaço disponível."), isError = true)
+                        }
+                    } else if (!turnIsError) {
+                        val warning = AppLocalization.tr(context,
+                            "The engine returned no session ID. This turn cannot be resumed.",
+                            "O motor não informou o ID da sessão. Não será possível retomar este turno.")
+                        if (turnFinalResponse.isBlank() && turnMessages.none { it is ChatMessage.Tool }) {
+                            _engineError.value = warning
+                            turnIsError = true
+                        }
+                        addSystemNotice(warning, isError = true)
                     }
 
                     openCodeCallIdSteps.clear()

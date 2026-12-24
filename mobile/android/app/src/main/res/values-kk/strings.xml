@@ -14,10 +14,10 @@
     <string name="flow_phone">Телефон</string>
     <string name="locked_until_phone">Телефоныңызға жеткенше құлыптаулы</string>
     <string name="relay_alert_title">Ретранслятор қолданылсын ба?</string>
-    <string name="relay_alert_text">%s құрылғысына тікелей қосылу мүмкін емес. AGY Remote байланысты жалпыға ортақ ретранслятор арқылы өткізе алады. Өтпелі шифрлау сақталады.</string>
+    <string name="relay_alert_text">%s құрылғысына тікелей қосылу мүмкін емес. AGY байланысты жалпыға ортақ ретранслятор арқылы өткізе алады. Өтпелі шифрлау сақталады.</string>
     <string name="relay_alert_allow">Ретрансляторды қолдану</string>
     <string name="error_generic">Бірдеңе дұрыс болмады</string>
-    <string name="protocol_update_app">Осы компьютердің коннекторын пайдалану үшін AGY Remote қолданбасын жаңартыңыз.</string>
+    <string name="protocol_update_app">Осы компьютердің коннекторын пайдалану үшін AGY қолданбасын жаңартыңыз.</string>
     <string name="protocol_update_connector">Бұл қолданбаны пайдалану үшін компьютеріңіздегі agy-connector бағдарламасын жаңартыңыз.</string>
     <string name="low_limit_x">Тариф лимитінен %d%% қалды</string>
     <string name="open_in_cli_short">CLI ішінде ашу</string>

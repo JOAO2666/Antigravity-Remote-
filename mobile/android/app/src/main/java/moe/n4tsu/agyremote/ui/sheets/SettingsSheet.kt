@@ -65,6 +65,7 @@ import moe.n4tsu.agyremote.R
 import moe.n4tsu.agyremote.state.DeviceStatus
 import moe.n4tsu.agyremote.state.IndicatorStyle
 import moe.n4tsu.agyremote.state.WorkspaceViewModel
+import moe.n4tsu.agyremote.ui.workspace.compactTitle
 import moe.n4tsu.agyremote.ui.components.ComputerRing
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
@@ -172,7 +173,7 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
         if (vm.models.isNotEmpty() || modes.isNotEmpty()) {
         SectionHeader(stringResource(R.string.chat))
         Group(listOfNotNull(
-            if (vm.models.isEmpty()) null else ({ SheetRow(stringResource(R.string.model), Icons.Outlined.Memory, value = vm.selectedModel?.name, chevron = true, onClick = onModel) }),
+            if (vm.models.isEmpty()) null else ({ SheetRow(stringResource(R.string.model), Icons.Outlined.Memory, value = if (vm.isLocalSelected) vm.selectedModel?.compactTitle else vm.selectedModel?.name, chevron = true, onClick = onModel) }),
             if (modes.isEmpty()) null else ({
                 Box {
                     SheetRow(stringResource(R.string.mode), Icons.Outlined.Tune, value = vm.selectedMode?.name ?: modes.firstOrNull()?.name, onClick = { modeMenu = true }) {

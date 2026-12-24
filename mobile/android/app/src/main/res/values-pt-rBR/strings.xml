@@ -8,16 +8,18 @@
     <string name="menu">Menu</string>
     <string name="jump_to_bottom">Ir para o mais recente</string>
     <string name="limit_gauge">Limite do plano</string>
-    <string name="x_commands_from_agy">%d comandos e skills do agy conectado</string>
+    <string name="workspace_file_context">Arquivos do projeto</string>
+    <string name="slash_commands_skills">Comandos e habilidades</string>
+    <string name="x_commands_from_agy">%d comandos disponíveis</string>
     <string name="search_files">Buscar arquivos</string>
     <string name="search_commands">Buscar comandos</string>
     <string name="flow_phone">Celular</string>
     <string name="locked_until_phone">Bloqueado até chegar ao seu celular</string>
     <string name="relay_alert_title">Usar um relay?</string>
-    <string name="relay_alert_text">Não foi possível conectar diretamente a %s. O AGY Remote pode rotear a conexão por um relay público. Ela continua criptografada de ponta a ponta.</string>
+    <string name="relay_alert_text">Não foi possível conectar diretamente a %s. O AGY pode rotear a conexão por um relay público. Ela continua criptografada de ponta a ponta.</string>
     <string name="relay_alert_allow">Usar relay</string>
     <string name="error_generic">Algo deu errado</string>
-    <string name="protocol_update_app">Atualize o AGY Remote para usar o conector deste computador.</string>
+    <string name="protocol_update_app">Atualize o AGY para usar o conector deste computador.</string>
     <string name="protocol_update_connector">Atualize o agy-connector no seu computador para usar este app.</string>
     <string name="low_limit_x">Restam %d%% do limite do seu plano</string>
     <string name="open_in_cli_short">Abrir na CLI</string>
@@ -55,9 +57,16 @@
     <string name="run_locally">Executar localmente neste celular</string>
     <string name="run_locally_subtitle">Alpine Linux (PRoot) • Antigravity, Codex, OpenCode</string>
     <string name="local_ready">Ambiente local pronto</string>
-    <string name="local_setup_needed">Configuração necessária</string>
+    <string name="local_setup_needed">Configurar</string>
     <string name="local_setup">Configurar Ambiente Local</string>
     <string name="tools_section">Ferramentas</string>
+    <!-- Short captions for AddSheet. Keep the full names for tool titles and TalkBack. -->
+    <string name="tile_diff">Diff</string>
+    <string name="tile_code_search">Buscar</string>
+    <string name="tile_terminal">Terminal</string>
+    <string name="tile_todo">Tarefas</string>
+    <string name="tile_workspaces">Projetos</string>
+    <string name="tile_logs">Logs</string>
     <string name="tool_terminal">Terminal Linux</string>
     <string name="tool_workspaces">Projetos e Arquivos</string>
     <string name="tool_todo">Tarefas (To-Do)</string>
@@ -79,4 +88,15 @@
     <string name="queued_messages">Mensagens na fila</string>
     <string name="rename">Renomear</string>
     <string name="delete">Excluir</string>
+    <string name="local_chat_actions">Ações da conversa</string>
+    <string name="export_markdown">Exportar Markdown</string>
+    <string name="delete_local_chat">Excluir conversa?</string>
+    <string name="delete_local_chat_detail">O AGY excluirá a conversa e os arquivos da pasta dela. O histórico próprio do motor e os arquivos exportados serão mantidos.</string>
+    <string name="local_delete_failed">Não foi possível excluir a conversa. Aguarde o fim do turno atual e tente novamente.</string>
+    <string name="markdown_exported">Markdown salvo.</string>
+    <string name="markdown_export_failed">Não foi possível salvar o arquivo Markdown.</string>
+    <string name="home_greeting_named">Olá, %s</string>
+    <string name="home_greeting_generic">Olá</string>
+    <string name="home_prompt_headline">Alguma sugestão fora da caixa?</string>
+    <string name="updating_models">Atualizando modelos…</string>
 </resources>

@@ -58,6 +58,10 @@ class HomePromptsTest {
     fun shortensFullNamesToFirstAndSecondNameKeepingPortugueseConnectors() {
         assertEquals("João Emanuel", HomePrompts.formatShortDisplayName("João Emanuel Almeida Ramos"))
         assertEquals("Maria da Silva", HomePrompts.formatShortDisplayName("Maria da Silva Souza"))
+        for (particle in listOf("da", "de", "do", "dos", "das", "e", "DE")) {
+            assertEquals("Ana $particle Luz", HomePrompts.formatShortDisplayName("Ana\u00a0$particle  Luz Alves"))
+        }
+        assertEquals("Ana", HomePrompts.formatShortDisplayName("Ana de"))
         assertEquals("Ana", HomePrompts.formatShortDisplayName("Ana"))
         assertEquals("João Emanuel", HomePrompts.formatShortDisplayName("  João   Emanuel  "))
         assertEquals(null, HomePrompts.formatShortDisplayName(""))

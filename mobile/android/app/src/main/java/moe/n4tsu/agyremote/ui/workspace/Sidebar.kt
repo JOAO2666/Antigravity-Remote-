@@ -1,6 +1,18 @@
 package moe.n4tsu.agyremote.ui.workspace
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.ui.semantics.onLongClick
+import moe.n4tsu.agyremote.state.PairedDevice
+import moe.n4tsu.agyremote.ui.components.GlassModalHeader
+import moe.n4tsu.agyremote.ui.components.GlassToolModalSheet
+import moe.n4tsu.agyremote.ui.sheets.Group
+import moe.n4tsu.agyremote.ui.sheets.SectionFooter
+import moe.n4tsu.agyremote.ui.sheets.SheetRow
 import moe.n4tsu.agyremote.state.Texts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -214,6 +226,15 @@ fun Sidebar(
     }
     fun open(chat: ChatSummary) { vm.openChat(chat.id); onClose() }
 
+    var actionId by rememberSaveable { mutableStateOf<String?>(null) }
+    fun actionsFor(chat: ChatSummary): (() -> Unit)? =
+        if (chat.host == PairedDevice.LOCAL_ENDPOINT_ID) ({ actionId = chat.id }) else null
+    actionId?.let { id ->
+        vm.chats.firstOrNull { it.id == id && it.host == PairedDevice.LOCAL_ENDPOINT_ID }?.let { chat ->
+            LocalConversationActions(vm, chat) { actionId = null }
+        }
+    }
+
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(vm.sidebarRevealTick) {
         if (vm.sidebarRevealTick == handledRevealTick) return@LaunchedEffect
@@ -291,7 +312,7 @@ fun Sidebar(
                     item(key = "tool_todo") {
                         DrawerRow(highlighted = false, onClick = { onClose(); onOpenTool("todo") }) {
                             Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Checklist, null, Modifier.size(19.dp), tint = c.warningAmber)
+                                Icon(Icons.Outlined.Checklist, null, Modifier.size(19.dp), tint = c.connectedGreen)
                             }
                             Text(stringResource(R.string.tool_todo), style = AppType.sidebarItem.copy(color = c.onSurface), modifier = Modifier.padding(start = 14.dp))
                         }
@@ -299,7 +320,7 @@ fun Sidebar(
                     item(key = "tool_engines") {
                         DrawerRow(highlighted = false, onClick = { onClose(); onOpenTool("engines") }) {
                             Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Hub, null, Modifier.size(19.dp), tint = c.ramp[2])
+                                Icon(Icons.Outlined.Hub, null, Modifier.size(19.dp), tint = c.connectedGreen)
                             }
                             Text(stringResource(R.string.tool_engines), style = AppType.sidebarItem.copy(color = c.onSurface), modifier = Modifier.padding(start = 14.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (vm.isLocalSelected) {
@@ -343,7 +364,7 @@ fun Sidebar(
                 }
             } else if (flatMode) {
                 items(model.flat, key = { "a:" + it.id }) { chat ->
-                    ChatRow(chat, vm.currentChatId == chat.id, chat.id in model.running, model.folderOf[chat.id], indented = false, status = "") { open(chat) }
+                    ChatRow(chat, vm.currentChatId == chat.id, chat.id in model.running, model.folderOf[chat.id], indented = false, status = "", onHold = actionsFor(chat)) { open(chat) }
                 }
             } else {
                 if (!folded) model.groups.forEach { (folder, chats) ->
@@ -365,7 +386,7 @@ fun Sidebar(
                     }
                     if (isOpen) items(chats, key = { "c:$key:" + it.id }) { chat ->
                         Box(Modifier.animateItem(fadeInSpec = FolderSpring(), fadeOutSpec = FolderSpring(), placementSpec = FolderSpring())) {
-                        ChatRow(chat, vm.currentChatId == chat.id, chat.id in model.running, null, indented = true, status = if (chat.id in model.running) vm.liveStatus(chat.id) else "") { open(chat) }
+                        ChatRow(chat, vm.currentChatId == chat.id, chat.id in model.running, null, indented = true, status = if (chat.id in model.running) vm.liveStatus(chat.id) else "", onHold = actionsFor(chat)) { open(chat) }
                         }
                     }
                     item(key = "s:$key") { Spacer(Modifier.height(8.dp).animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = FolderSpring())) }
@@ -377,7 +398,7 @@ fun Sidebar(
                 }
                 items(model.loose, key = { "l:" + it.id }) { chat ->
                     Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = FolderSpring())) {
-                    ChatRow(chat, vm.currentChatId == chat.id, chat.id in model.running, null, indented = false, status = if (chat.id in model.running) vm.liveStatus(chat.id) else "") { open(chat) }
+                    ChatRow(chat, vm.currentChatId == chat.id, chat.id in model.running, null, indented = false, status = if (chat.id in model.running) vm.liveStatus(chat.id) else "", onHold = actionsFor(chat)) { open(chat) }
                     }
                 }
             }
@@ -439,9 +460,13 @@ private fun SidebarFooter(vm: WorkspaceViewModel, onComputers: () -> Unit, onSet
     val status = vm.status
     val line = when {
         device == null -> null
+        device.isLocal && status == DeviceStatus.CONNECTED -> {
+            val version = vm.info?.agyVersion?.takeUnless { it.isBlank() || it == "not-installed" }
+            listOfNotNull(vm.appSettings.selectedEngine.value.displayName, version).joinToString(" · ")
+        }
         status == DeviceStatus.CONNECTED -> {
             val v = vm.info?.agyVersion.orEmpty()
-            if (v.isEmpty()) "${vm.latencyMs}ms" else "agy $v · ${vm.latencyMs}ms"
+            if (v.isEmpty()) "${vm.latencyMs}ms" else "AGY $v · ${vm.latencyMs}ms"
         }
         status == DeviceStatus.STANDBY -> stringResource(R.string.connecting)
         else -> stringResource(R.string.offline)
@@ -463,10 +488,19 @@ private fun SidebarFooter(vm: WorkspaceViewModel, onComputers: () -> Unit, onSet
 
 /** Capsule row: the selected one sits on a pill; a pressed one gets a faint fill and shrinks a touch. */
 @Composable
-private fun DrawerRow(highlighted: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun DrawerRow(
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onHold: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
     val c = LocalAppColors.current
     var pressed by remember { mutableStateOf(false) }
     val tap by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val hold by androidx.compose.runtime.rememberUpdatedState(onHold)
+    val hasActions = onHold != null
+    val actionsLabel = stringResource(R.string.local_chat_actions)
     val s by animateFloatAsState(if (pressed) 0.985f else 1f, Motion.listPress(), label = "press")
     val fill = when { highlighted -> c.sidebarActivePill; pressed -> c.onSurface.copy(alpha = 0.06f); else -> Color.Transparent }
     Row(
@@ -474,8 +508,23 @@ private fun DrawerRow(highlighted: Boolean, onClick: () -> Unit, modifier: Modif
             .background(fill, CircleShape)
             // A tap only when the finger stays put: a quick flick of the list must never open the
             // row under it (the plain clickable fired whenever the finger lifted inside the row).
-            .semantics { role = androidx.compose.ui.semantics.Role.Button; onClick { tap(); true } }
-            .pointerInput(Unit) {
+            .semantics(mergeDescendants = hasActions) {
+                role = androidx.compose.ui.semantics.Role.Button
+                onClick { tap(); true }
+                if (hasActions) onLongClick(actionsLabel) { hold?.invoke(); true }
+            }
+            .pointerInput(hasActions) {
+                if (hasActions) {
+                    detectTapGestures(
+                        onPress = {
+                            pressed = true
+                            try { tryAwaitRelease() } finally { pressed = false }
+                        },
+                        onLongPress = { hold?.invoke() },
+                        onTap = { tap() },
+                    )
+                    return@pointerInput
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
@@ -525,7 +574,7 @@ private fun ModelRow(vm: WorkspaceViewModel) {
         effort != null -> "${model.name} · ${effort.name}"
         else -> model.name
     }
-    val modelA11y = stringResource(R.string.model_label_a11y, model?.name.orEmpty())
+    val modelA11y = stringResource(R.string.model_label_a11y, title)
     Box {
         DrawerRow(false, onClick = { open = true }, Modifier.semantics(mergeDescendants = true) { contentDescription = modelA11y }) {
             Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(20.dp), tint = c.onSurface)
@@ -534,7 +583,7 @@ private fun ModelRow(vm: WorkspaceViewModel) {
         val effortHeader = model?.let { "${stringResource(R.string.effort)} — ${it.compactTitle}" }.orEmpty()
         val modelHeader = stringResource(R.string.model)
         moe.n4tsu.agyremote.ui.components.AppMenu(open, { open = false }, align = moe.n4tsu.agyremote.ui.components.AppMenuAlign.START) {
-            val efforts = model?.efforts.orEmpty()
+            val efforts = vm.availableEfforts
             if (efforts.isNotEmpty()) {
                 section(effortHeader)
                 efforts.forEach { e -> item(e.name, checked = e.id == effort?.id) { vm.selectEffort(e.id) } }
@@ -586,10 +635,53 @@ private fun FolderRow(folder: Folder, hasChats: Boolean, open: Boolean, current:
 }
 
 @Composable
-private fun ChatRow(chat: ChatSummary, selected: Boolean, running: Boolean, badge: Folder?, indented: Boolean, status: String, onClick: () -> Unit) {
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+private fun LocalConversationActions(vm: WorkspaceViewModel, chat: ChatSummary, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    var confirmDelete by rememberSaveable(chat.id) { mutableStateOf(false) }
+    val destination = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) vm.exportLocalChat(chat, uri)
+        onDismiss()
+    }
+    GlassToolModalSheet(onDismiss = onDismiss) {
+        GlassModalHeader(
+            title = if (confirmDelete) stringResource(R.string.delete_local_chat) else chat.title,
+            onDone = onDismiss,
+            doneLabel = stringResource(if (confirmDelete) R.string.cancel else R.string.done),
+        )
+        if (confirmDelete) SectionFooter(stringResource(R.string.delete_local_chat_detail))
+        val canDelete = !vm.chatIsRunning(chat)
+        val exportLabel = stringResource(R.string.export_markdown)
+        val deleteLabel = stringResource(R.string.delete)
+        val exportError = stringResource(R.string.markdown_export_failed)
+        Group(listOfNotNull(
+            if (confirmDelete) null else ({
+                SheetRow(exportLabel, Icons.Outlined.FileDownload, onClick = {
+                    try {
+                        destination.launch("AGY-${chat.id}.md")
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        vm.toast(exportError)
+                    }
+                })
+            }),
+            if (!canDelete) null else ({
+                SheetRow(deleteLabel, Icons.Outlined.Delete, titleColor = c.errorRed, onClick = {
+                    if (confirmDelete) {
+                        vm.deleteLocalChat(chat)
+                        onDismiss()
+                    } else confirmDelete = true
+                })
+            }),
+        ))
+        Spacer(Modifier.height(24.dp).navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun ChatRow(chat: ChatSummary, selected: Boolean, running: Boolean, badge: Folder?, indented: Boolean, status: String, onHold: (() -> Unit)?, onClick: () -> Unit) {
     val c = LocalAppColors.current
     val working = if (running) stringResource(R.string.working) else ""
-    DrawerRow(selected, onClick, Modifier.semantics { stateDescription = working }) {
+    DrawerRow(selected, onClick, Modifier.semantics { stateDescription = working }, onHold) {
         Row(Modifier.weight(1f).padding(start = if (indented) 28.dp else 0.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(chat.title.ifEmpty { stringResource(R.string.untitled_chat) }, style = AppType.sidebarItem.copy(color = c.onSurface),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

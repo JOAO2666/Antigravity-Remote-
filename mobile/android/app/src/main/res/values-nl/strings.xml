@@ -14,10 +14,10 @@
     <string name="flow_phone">Telefoon</string>
     <string name="locked_until_phone">Vergrendeld tot het je telefoon bereikt</string>
     <string name="relay_alert_title">Relay gebruiken?</string>
-    <string name="relay_alert_text">%s is niet rechtstreeks bereikbaar. AGY Remote kan de verbinding via een openbare relay laten lopen. Deze blijft end-to-end versleuteld.</string>
+    <string name="relay_alert_text">%s is niet rechtstreeks bereikbaar. AGY kan de verbinding via een openbare relay laten lopen. Deze blijft end-to-end versleuteld.</string>
     <string name="relay_alert_allow">Relay gebruiken</string>
     <string name="error_generic">Er is iets misgegaan</string>
-    <string name="protocol_update_app">Werk AGY Remote bij om de connector van deze computer te gebruiken.</string>
+    <string name="protocol_update_app">Werk AGY bij om de connector van deze computer te gebruiken.</string>
     <string name="protocol_update_connector">Werk agy-connector op je computer bij om deze app te gebruiken.</string>
     <string name="low_limit_x">Nog %d%% van je abonnementslimiet over</string>
     <string name="open_in_cli_short">Openen in CLI</string>

@@ -14,10 +14,10 @@
     <string name="flow_phone">手機</string>
     <string name="locked_until_phone">在送達手機前保持鎖定</string>
     <string name="relay_alert_title">要使用中繼伺服器嗎？</string>
-    <string name="relay_alert_text">無法直接連線至 %s。AGY Remote 可透過公開中繼伺服器轉傳連線，且全程維持端對端加密。</string>
+    <string name="relay_alert_text">無法直接連線至 %s。AGY 可透過公開中繼伺服器轉傳連線，且全程維持端對端加密。</string>
     <string name="relay_alert_allow">使用中繼伺服器</string>
     <string name="error_generic">發生錯誤</string>
-    <string name="protocol_update_app">請更新 AGY Remote 以使用這台電腦的連接器。</string>
+    <string name="protocol_update_app">請更新 AGY 以使用這台電腦的連接器。</string>
     <string name="protocol_update_connector">請更新電腦上的 agy-connector 以使用此 App。</string>
     <string name="low_limit_x">方案額度剩餘 %d%%</string>
     <string name="open_in_cli_short">在 CLI 中開啟</string>

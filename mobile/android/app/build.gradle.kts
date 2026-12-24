@@ -24,6 +24,8 @@ if (file("google-services.json").exists()) {
 fun signingValue(name: String): String? =
     (findProperty(name) as? String)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() }
 
+// Optional artifact for signing on a separate machine with the original certificate.
+val unsignedRelease = providers.gradleProperty("AGY_UNSIGNED_RELEASE").orNull.toBoolean()
 val uploadStoreFile = signingValue("AGY_UPLOAD_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
@@ -34,8 +36,8 @@ android {
         applicationId = "moe.n4tsu.agyremote"
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.3.6"
+        versionCode = 12
+        versionName = "1.3.7"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -60,7 +62,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug").also {
+            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug").also {
                 logger.warn("AGY: no upload keystore configured, release is signed with the debug key (not for Play).")
             }
             ndk { debugSymbolLevel = "SYMBOL_TABLE" }
@@ -74,6 +76,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
     lint {
         abortOnError = false
@@ -83,6 +86,8 @@ android {
         jniLibs {
             // Android 10+ requires extracted nativeLibraryDir execution for PRoot/glibc binaries.
             useLegacyPackaging = true
+            // Prefer the project's 16 KiB rebuild over the same v0.118.0 library in the AAR.
+            pickFirsts += "lib/arm64-v8a/libtermux.so"
             keepDebugSymbols += listOf(
                 "**/libagy_engine.so",
                 "**/libld_glibc.so",
@@ -158,5 +163,8 @@ dependencies {
     // for Android 13-16 compatibility and proper R8 Full Mode consumer keep rules.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.json:json:20240303") // real org.json for JVM unit tests
 }

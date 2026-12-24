@@ -68,7 +68,7 @@ private fun PairLinkDialog(vm: WorkspaceViewModel) {
         title = { Text(Texts.get(c, "pair_with_a_computer", "Pair with a computer?")) },
         text = {
             Text(Texts.get(c, "a_link_wants_to_pair_agy_remote_with_a_computer",
-                "A link wants to pair AGY Remote with a computer. Continue only if you just ran agy-connector pair on your own computer."))
+                "A link wants to pair AGY with a computer. Continue only if you just ran agy-connector pair on your own computer."))
         },
         confirmButton = { TextButton({ vm.answerPairLink(true) }) { Text(Texts.get(c, "pair", "Pair")) } },
         dismissButton = { TextButton({ vm.answerPairLink(false) }) { Text(Texts.get(c, "cancel", "Cancel")) } },
@@ -133,9 +133,9 @@ private fun WebLinkDialog(vm: WorkspaceViewModel, url: String) {
                 try {
                     c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
                 } catch (_: ActivityNotFoundException) {
-                    vm.toast(Texts.get(c, "agy_remote_doesn_t_open_this_kind_of_link", "AGY Remote doesn't open this kind of link."))
+                    vm.toast(Texts.get(c, "agy_remote_doesn_t_open_this_kind_of_link", "AGY doesn't open this kind of link."))
                 } catch (_: SecurityException) {
-                    vm.toast(Texts.get(c, "agy_remote_doesn_t_open_this_kind_of_link", "AGY Remote doesn't open this kind of link."))
+                    vm.toast(Texts.get(c, "agy_remote_doesn_t_open_this_kind_of_link", "AGY doesn't open this kind of link."))
                 }
             }) { Text(Texts.get(c, "open_in_browser", "Open in Browser")) }
         },

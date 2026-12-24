@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,7 +107,7 @@ fun ZeroStateView(
         exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 40 },
     ) {
         Column(
-            Modifier.padding(start = 28.dp, end = 28.dp, bottom = bottomPad),
+            Modifier.clipToBounds().padding(start = 28.dp, end = 28.dp, bottom = bottomPad),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
@@ -137,6 +138,8 @@ fun ZeroStateView(
                 }
                 Text(
                     text = prompt.headline,
+                    maxLines = if (keyboardUp) 2 else 4,
+                    overflow = TextOverflow.Ellipsis,
                     style = AppType.sans(headlineSize, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
                         lineHeight = androidx.compose.ui.unit.TextUnit(headlineLineHeight, androidx.compose.ui.unit.TextUnitType.Sp),
                         letterSpacing = androidx.compose.ui.unit.TextUnit(-0.4f, androidx.compose.ui.unit.TextUnitType.Sp),

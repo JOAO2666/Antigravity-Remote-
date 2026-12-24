@@ -7,10 +7,17 @@ import com.androidworkspace.model.ChatMessage
 import com.androidworkspace.model.ConversationItem
 import com.androidworkspace.model.ToolCall
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.FileVisitResult
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 
 internal data class ConversationSummaryMeta(
     val title: String = "",
@@ -23,9 +30,9 @@ internal data class ConversationSummaryMeta(
  * Discovers historical conversations on disk, extracts metadata,
  * generates Markdown export transcripts, and manages session deletion.
  */
-class ConversationManager(private val context: Context) {
+class ConversationManager internal constructor(private val homeDir: File, private val app: Context? = null) {
+    constructor(context: Context) : this(File(context.filesDir, "home"), context.applicationContext)
 
-    private val homeDir = File(context.filesDir, "home")
     private val cliDir = File(homeDir, ".gemini/antigravity-cli")
     private val brainDir = File(cliDir, "brain")
     private val summariesDbFile = File(cliDir, "conversation_summaries.db")
@@ -35,6 +42,20 @@ class ConversationManager(private val context: Context) {
      * excluding subagent, swarm worker, and system-initiated internal conversations.
      */
     suspend fun getConversations(): List<ConversationItem> = withContext(Dispatchers.IO) {
+        if (brainDir.canonicalFile != File(homeDir.canonicalFile, ".gemini/antigravity-cli/brain")) {
+            return@withContext emptyList()
+        }
+        app?.let { context ->
+            OpenCodeHistoryImport.runOnce(context) { turns, updated ->
+                synchronized(transcriptLock) {
+                    val dir = resolveConversationDir(turns.first().session.id)
+                    if (dir != null && resolveFullTranscriptFile(dir) == null) {
+                        ExternalTurn.writeTurns(dir, turns)
+                        if (updated > 0L) resolveFullTranscriptFile(dir)?.setLastModified(updated)
+                    }
+                }
+            }
+        }
         val summaries = readSummaryMetadata(summariesDbFile)
         loadConversationsFromDir(
             brainDir = brainDir,
@@ -49,6 +70,23 @@ class ConversationManager(private val context: Context) {
         )
     }
 
+    /** Serialize commits and deletions across the transport, stream manager and workspace UI. */
+    internal suspend fun saveExternalTurn(turn: ExternalTurn) = withContext(Dispatchers.IO) {
+        synchronized(transcriptLock) {
+            require(ExternalSession.accepts(turn.session.engine, turn.session.id))
+            val dir = requireNotNull(resolveConversationDir(turn.session.id))
+            ExternalTurn.writeTurns(dir, listOf(turn))
+            _changes.tryEmit(HistoryChange(turn.session.id, deleted = false))
+        }
+        Unit
+    }
+
+    internal suspend fun externalSession(id: String): ExternalSession? = withContext(Dispatchers.IO) {
+        val dir = resolveConversationDir(id) ?: return@withContext null
+        val transcript = resolveFullTranscriptFile(dir) ?: return@withContext null
+        ExternalSession.read(id, transcript)
+    }
+
     private fun readSummaryMetadata(dbFile: File): Map<String, ConversationSummaryMeta> {
         if (!dbFile.exists() || !dbFile.isFile) return emptyMap()
         val result = mutableMapOf<String, ConversationSummaryMeta>()
@@ -57,12 +95,12 @@ class ConversationManager(private val context: Context) {
                 dbFile.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
-            ) ?: return emptyMap()
+            ) { /* The CLI owns this database. Never allow Android to delete it on corruption. */ }
             db.use { database ->
                 database.rawQuery(
                     "SELECT conversation_id, title, agent_name, parent_conversation_id, nesting_depth FROM conversation_summaries",
                     null
-                )?.use { cursor ->
+                ).use { cursor ->
                     val idIdx = cursor.getColumnIndex("conversation_id")
                     val titleIdx = cursor.getColumnIndex("title")
                     val agentIdx = cursor.getColumnIndex("agent_name")
@@ -106,6 +144,7 @@ class ConversationManager(private val context: Context) {
         }
         return try {
             val canonicalBrain = brainDir.canonicalFile
+            if (canonicalBrain != File(homeDir.canonicalFile, ".gemini/antigravity-cli/brain")) return null
             val dir = File(brainDir, conversationId)
             if (Files.isSymbolicLink(dir.toPath())) {
                 return null
@@ -132,7 +171,7 @@ class ConversationManager(private val context: Context) {
             ?: return@withContext "# Conversation $conversationId\n\nNo transcript found."
 
         val sb = StringBuilder()
-        sb.append("# Android Workspace Conversation Transcript\n")
+        sb.append("# AGY\n")
         sb.append("**ID:** `$conversationId`  \n")
         sb.append("**Exported:** ${java.util.Date()}\n\n---\n\n")
 
@@ -148,11 +187,11 @@ class ConversationManager(private val context: Context) {
                         when (type) {
                             "USER_INPUT" -> {
                                 sb.append("### 👤 User\n\n")
-                                sb.append(cleanUserPrompt(content))
+                                sb.append(userPrompt(obj))
                                 sb.append("\n\n---\n\n")
                             }
                             "PLANNER_RESPONSE" -> {
-                                sb.append("### 🤖 Android Workspace Agent\n\n")
+                                sb.append("### 🤖 AGY\n\n")
                                 sb.append(content.trim())
                                 sb.append("\n\n---\n\n")
                             }
@@ -198,6 +237,8 @@ class ConversationManager(private val context: Context) {
         var bestModified = sinceMs - 1L
         for (dir in dirs) {
             val transcript = resolveFullTranscriptFile(dir) ?: continue
+            // Live Voice uses this lookup to find the Antigravity CLI process it just started.
+            if (ExternalSession.read(dir.name, transcript) != null) continue
             val modified = transcript.lastModified()
             if (modified > bestModified) {
                 bestModified = modified
@@ -212,9 +253,24 @@ class ConversationManager(private val context: Context) {
      */
     suspend fun deleteConversation(conversationId: String): Boolean = withContext(Dispatchers.IO) {
         val dir = resolveConversationDir(conversationId) ?: return@withContext false
-        if (dir.exists()) {
-            dir.deleteRecursively()
-        } else false
+        synchronized(transcriptLock) {
+            if (!dir.isDirectory) return@synchronized false
+            runCatching {
+                // Kotlin File.deleteRecursively follows directory symlinks inside the tree.
+                Files.walkFileTree(dir.toPath(), object : SimpleFileVisitor<Path>() {
+                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        Files.delete(file)
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun postVisitDirectory(dir: Path, exc: java.io.IOException?): FileVisitResult {
+                        if (exc != null) throw exc
+                        Files.delete(dir)
+                        return FileVisitResult.CONTINUE
+                    }
+                })
+            }.isSuccess.also { if (it) _changes.tryEmit(HistoryChange(conversationId, deleted = true)) }
+        }
     }
 
     /**
@@ -222,10 +278,18 @@ class ConversationManager(private val context: Context) {
      */
     suspend fun getStorageUsageBytes(): Long = withContext(Dispatchers.IO) {
         if (!brainDir.exists()) return@withContext 0L
-        brainDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        brainDir.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }
+            .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
     }
 
     companion object {
+        private val transcriptLock = Any()
+        internal data class HistoryChange(val id: String, val deleted: Boolean)
+        private val _changes = MutableSharedFlow<HistoryChange>(
+            extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+        internal val changes = _changes.asSharedFlow()
+
         private fun acceptContainedTranscriptCandidate(conversationDir: File, candidate: File): File? {
             if (!candidate.exists() || !candidate.isFile || Files.isSymbolicLink(candidate.toPath())) {
                 return null
@@ -274,6 +338,12 @@ class ConversationManager(private val context: Context) {
             return null
         }
 
+        // Mirrored prompts are already display text. Literal tags in a user's code must survive a round trip.
+        private fun userPrompt(record: JSONObject): String {
+            val raw = record.optString("content")
+            return if (record.optString("source") == "agy-local") raw else cleanUserPrompt(raw)
+        }
+
         internal fun parseTranscriptMessages(transcriptFile: File): List<ChatMessage> {
             if (!transcriptFile.exists() || transcriptFile.length() == 0L) {
                 return emptyList()
@@ -304,7 +374,7 @@ class ConversationManager(private val context: Context) {
 
                             when (type) {
                                 "USER_INPUT" -> {
-                                    val cleanPrompt = cleanUserPrompt(content)
+                                    val cleanPrompt = userPrompt(obj)
                                     if (cleanPrompt.isNotBlank()) {
                                         messages.add(
                                             ChatMessage.User(
@@ -320,24 +390,29 @@ class ConversationManager(private val context: Context) {
                                         for (t in 0 until toolCalls.length()) {
                                             val toolObj = toolCalls.optJSONObject(t) ?: continue
                                             val toolName = toolObj.optString("name", "tool")
-                                            val args = toolObj.optJSONObject("args")?.toString(2) ?: ""
+                                            val args = toolObj.optJSONObject("args")?.toString(2)
+                                                ?: (toolObj.opt("args") as? String).orEmpty()
+                                            val toolId = allocateUniqueId("tool-$stepIndex-$t")
                                             messages.add(
                                                 ChatMessage.Tool(
-                                                    id = allocateUniqueId("tool-$stepIndex-$t"),
+                                                    id = toolId,
                                                     toolCall = ToolCall(
+                                                        id = toolObj.optString("id").ifBlank { toolId },
                                                         stepIndex = stepIndex,
                                                         toolName = toolName,
                                                         parametersJson = args,
-                                                        output = "",
+                                                        output = toolObj.optString("output"),
                                                         isExecuting = false,
-                                                        durationSeconds = 0.0,
-                                                        isError = false
+                                                        durationSeconds = toolObj.optDouble("duration_seconds", 0.0)
+                                                            .takeIf { it.isFinite() && it > 0 } ?: 0.0,
+                                                        isError = toolObj.optBoolean("is_error", false)
                                                     )
                                                 )
                                             )
                                         }
                                     }
-                                    if (content.isNotBlank()) {
+                                    if (content.isNotBlank() || (toolCalls != null && toolCalls.length() > 0 &&
+                                            obj.optString("source") == "agy-local")) {
                                         val trimmedContent = content.trim()
                                         val lastMsg = messages.lastOrNull()
                                         val parsedDuration = obj.optDouble("duration_seconds", 0.0)
@@ -385,6 +460,7 @@ class ConversationManager(private val context: Context) {
                                                 content = trimmedContent,
                                                 isStreaming = false,
                                                 durationSeconds = parsedDuration,
+                                                modelTier = obj.optString("model").ifBlank { null },
                                                 usage = parsedUsage
                                             )
                                         )
@@ -485,7 +561,7 @@ class ConversationManager(private val context: Context) {
                 return emptyList()
             }
 
-            val dirs = brainDir.listFiles { f -> f.isDirectory } ?: emptyArray()
+            val dirs = brainDir.listFiles { f -> f.isDirectory && !Files.isSymbolicLink(f.toPath()) } ?: emptyArray()
             val swarmWorkerIds = collectSwarmWorkerIds(dirs)
             val items = mutableListOf<ConversationItem>()
 
@@ -509,6 +585,7 @@ class ConversationManager(private val context: Context) {
                 }
 
                 var firstPrompt = ""
+                var workspace: String? = null
                 var turnCount = 0
                 var isSystemInitiatedSubagent = false
                 var sawFirstEntry = false
@@ -522,14 +599,14 @@ class ConversationManager(private val context: Context) {
                                 val type = obj.optString("type")
                                 if (!sawFirstEntry) {
                                     sawFirstEntry = true
+                                    workspace = ExternalSession.from(convId, obj)?.workspace?.takeIf { it.isNotBlank() }
                                     if (type == "SYSTEM_MESSAGE") {
                                         isSystemInitiatedSubagent = true
                                         break
                                     }
                                 }
-                                val content = obj.optString("content")
                                 if (type == "USER_INPUT" && firstPrompt.isEmpty()) {
-                                    firstPrompt = cleanUserPrompt(content)
+                                    firstPrompt = userPrompt(obj)
                                 }
                                 if (type == "USER_INPUT" || type == "PLANNER_RESPONSE") {
                                     turnCount++
@@ -564,7 +641,8 @@ class ConversationManager(private val context: Context) {
                         relativeTime = relTime,
                         turnCount = turnCount,
                         firstUserPrompt = firstPrompt,
-                        transcriptPath = transcriptFile.absolutePath
+                        transcriptPath = transcriptFile.absolutePath,
+                        workspacePath = workspace
                     )
                 )
             }

@@ -91,7 +91,7 @@ class MarketplacePluginCatalogTest {
         // Workspace plugin_data credential file for gdrive
         val gdriveCred = File(homeDir, ".gemini/antigravity/plugin_data/gdrive/token.json")
         gdriveCred.parentFile!!.mkdirs()
-        gdriveCred.writeText("""{"refresh_token": "ref_123"}""")
+        gdriveCred.writeText("""{"token":{"refresh_token": "ref_123"}}""")
 
         // Empty file should NOT mark gdocs connected
         val emptyGdocs = File(homeDir, ".gemini/antigravity/plugin_data/gdocs/token.json")

@@ -14,10 +14,10 @@
     <string name="flow_phone">Điện thoại</string>
     <string name="locked_until_phone">Được khóa cho đến khi tới điện thoại của bạn</string>
     <string name="relay_alert_title">Dùng máy chủ chuyển tiếp?</string>
-    <string name="relay_alert_text">Không thể kết nối trực tiếp tới %s. AGY Remote có thể truyền kết nối qua một máy chủ chuyển tiếp công khai. Kết nối vẫn được mã hóa đầu cuối.</string>
+    <string name="relay_alert_text">Không thể kết nối trực tiếp tới %s. AGY có thể truyền kết nối qua một máy chủ chuyển tiếp công khai. Kết nối vẫn được mã hóa đầu cuối.</string>
     <string name="relay_alert_allow">Dùng máy chủ chuyển tiếp</string>
     <string name="error_generic">Đã xảy ra lỗi</string>
-    <string name="protocol_update_app">Cập nhật AGY Remote để dùng trình kết nối của máy tính này.</string>
+    <string name="protocol_update_app">Cập nhật AGY để dùng trình kết nối của máy tính này.</string>
     <string name="protocol_update_connector">Cập nhật agy-connector trên máy tính của bạn để dùng ứng dụng này.</string>
     <string name="low_limit_x">Còn lại %d%% giới hạn gói của bạn</string>
     <string name="open_in_cli_short">Mở trong CLI</string>

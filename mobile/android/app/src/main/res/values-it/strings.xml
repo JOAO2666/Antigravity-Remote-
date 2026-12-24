@@ -14,10 +14,10 @@
     <string name="flow_phone">Telefono</string>
     <string name="locked_until_phone">Bloccato finché non raggiunge il telefono</string>
     <string name="relay_alert_title">Usare un relay?</string>
-    <string name="relay_alert_text">Impossibile raggiungere direttamente %s. AGY Remote può instradare la connessione tramite un relay pubblico. Rimane crittografata end-to-end.</string>
+    <string name="relay_alert_text">Impossibile raggiungere direttamente %s. AGY può instradare la connessione tramite un relay pubblico. Rimane crittografata end-to-end.</string>
     <string name="relay_alert_allow">Usa relay</string>
     <string name="error_generic">Qualcosa è andato storto</string>
-    <string name="protocol_update_app">Aggiorna AGY Remote per usare il connettore di questo computer.</string>
+    <string name="protocol_update_app">Aggiorna AGY per usare il connettore di questo computer.</string>
     <string name="protocol_update_connector">Aggiorna agy-connector sul computer per usare questa app.</string>
     <string name="low_limit_x">%d%% del limite del piano rimanente</string>
     <string name="open_in_cli_short">Apri nella CLI</string>

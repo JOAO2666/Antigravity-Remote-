@@ -17,6 +17,7 @@ import moe.n4tsu.agyremote.net.SharedTransport
 import moe.n4tsu.agyremote.net.Approval
 import moe.n4tsu.agyremote.net.Attachment
 import moe.n4tsu.agyremote.net.ChatState
+import moe.n4tsu.agyremote.R
 import moe.n4tsu.agyremote.net.ChatSummary
 import moe.n4tsu.agyremote.net.ConnectorClient
 import moe.n4tsu.agyremote.net.DemoConnector
@@ -27,6 +28,7 @@ import moe.n4tsu.agyremote.net.FileHit
 import moe.n4tsu.agyremote.net.Folder
 import moe.n4tsu.agyremote.net.Limit
 import com.androidworkspace.service.AppSettings
+import com.androidworkspace.service.EngineType
 import com.androidworkspace.service.voice.StreamingTtsPlayer
 import com.androidworkspace.widget.WidgetQuotaGroup
 import com.androidworkspace.widget.WidgetQuotaWindow
@@ -204,7 +206,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun localizedContext(base: Context, code: String): Context {
         val locale = when (code) {
-            "pt-BR" -> java.util.Locale("pt", "BR")
+            "pt-BR" -> java.util.Locale.forLanguageTag("pt-BR")
             "en" -> java.util.Locale.US
             else -> java.util.Locale.getDefault()
         }
@@ -351,10 +353,12 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     private fun setFolderPath(p: String?) { currentFolder = p; store.lastFolder = p }
 
     var selectedModelId by mutableStateOf(store.selectedModelId); private set
-    var selectedEffortValue by mutableStateOf(store.selectedEffort); private set
+    // The persistent value is per-engine in AppSettings. Never restore an OpenCode
+    // variant from the generic preferences of a previously selected computer.
+    private var selectedEffortValue by mutableStateOf<String?>(null)
     var selectedModeId by mutableStateOf(store.selectedModeId); private set
     private fun setModel(v: String?) { if (v != selectedModelId) { selectedModelId = v; store.selectedModelId = v } }
-    private fun setEffort(v: String?) { if (v != selectedEffortValue) { selectedEffortValue = v; store.selectedEffort = v } }
+    private fun setEffort(v: String?) { selectedEffortValue = v }
     private fun setModeId(v: String) { if (v != selectedModeId) { selectedModeId = v; store.selectedModeId = v } }
 
     var loadingChat by mutableStateOf(false); private set
@@ -462,7 +466,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun confirmNotifications(granted: Boolean) {
         notificationPermissionRequest = false
-        if (!granted) { toast(Texts.get(ctx, "allow_notifications_for_agy_remote_in_settings_t", "Allow notifications for AGY Remote in Settings to turn this on.")); return }
+        if (!granted) { toast(Texts.get(ctx, "allow_notifications_for_agy_remote_in_settings_t", "Allow notifications for AGY in Settings to turn this on.")); return }
         setNotifications(true)
     }
 
@@ -491,9 +495,12 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     val isPaired: Boolean get() = devices.isNotEmpty()
     val isEmptyChat: Boolean get() = currentChatId == null && messages.isEmpty()
-    val options: Options get() = Options(selectedModelId, selectedEffortValue, selectedModeId)
+    val options: Options get() = Options(selectedModelId, selectedEffort?.id, selectedModeId)
     val selectedModel: Model? get() = models.firstOrNull { it.id == selectedModelId } ?: models.firstOrNull()
-    val selectedEffort: Effort? get() = selectedModel?.efforts?.let { e -> e.firstOrNull { it.id == selectedEffortValue } ?: e.firstOrNull() }
+    val availableEfforts: List<Effort> get() =
+        if (isLocalSelected && appSettings.selectedEngine.value == EngineType.OPENCODE) selectedModel?.efforts.orEmpty()
+        else emptyList()
+    val selectedEffort: Effort? get() = availableEfforts.let { e -> e.firstOrNull { it.id == selectedEffortValue } ?: e.firstOrNull() }
     val selectedMode: Mode? get() = modes.firstOrNull { it.id == selectedModeId } ?: modes.firstOrNull()
     val currentModeId: String get() = selectedMode?.id ?: selectedModeId
     val commands get() = info?.commands.orEmpty()
@@ -585,6 +592,24 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             onSetupNeeded = { viewModelScope.launch { localSetupRequested = true } },
             onAuthNeeded = { viewModelScope.launch { localAuthRequested = true } },
         )
+        viewModelScope.launch {
+            localTransport.chatEvents.collect { event ->
+                val host = PairedDevice.LOCAL_ENDPOINT_ID
+                if (event.optString("event") != "chats.changed" || device(host) == null) return@collect
+                val id = event.getString("chatId")
+                if (event.optBoolean("deleted")) {
+                    openSeq.remove(id)
+                    openInFlight.remove(id)
+                    messagesByChat.remove(id)
+                    loadedUpdated.remove(id)
+                    usageByChat.remove(id)
+                    optionsAdopted.remove(id)
+                    if (isLocalSelected && currentChatId == id) startNewChat(null)
+                }
+                // A sync started before the atomic rename may still have the old list.
+                sync(host, freshChats = true)
+            }
+        }
         transport.setRelayAllowed(relayAllowed)
         installPushHooks()
         registerNetworkCallback(app)
@@ -724,10 +749,10 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
      * connected, or [full]/[announce]), then its chats. A sync already running is waited for;
      * [announce]/[full] then run a fresh one.
      */
-    private suspend fun sync(deviceId: String, announce: Boolean = false, full: Boolean = false): Boolean {
+    private suspend fun sync(deviceId: String, announce: Boolean = false, full: Boolean = false, freshChats: Boolean = false): Boolean {
         syncJobs[deviceId]?.let { running ->
             val ok = running.await()
-            if (!announce && !full) return ok
+            if (!announce && !full && !freshChats) return ok
             syncJobs[deviceId]?.takeIf { it !== running }?.let { return it.await() }
         }
         val wantInfo = full || announce || System.currentTimeMillis() - (lastInfoAt[deviceId] ?: 0L) >= INFO_MS ||
@@ -859,6 +884,14 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         if (i.models.isNotEmpty() && i.models != models) models = i.models
         if (i.modes.isNotEmpty() && i.modes != modes) modes = i.modes
         val defs = i.defaults
+        // Local settings belong to each engine. Never push a previous computer's selection
+        // into OpenCode on first sync, or overwrite its effort with a stale generic preference.
+        if (id == PairedDevice.LOCAL_ENDPOINT_ID) {
+            if (optionChangesPending == 0) adoptChatOptions(defs)
+            if (models.isNotEmpty() && models.none { it.id == selectedModelId }) setModel(models.first().id)
+            validateEffort(defs.effort)
+            return
+        }
         val firstSync = id !in optionsPushed
         if (!firstSync && currentChatId == null && optionChangesPending == 0 && localRunning.isEmpty()) adoptChatOptions(defs)
         if (models.isNotEmpty() && models.none { it.id == selectedModelId }) setModel(models.firstOrNull { it.id == defs.model }?.id ?: models[0].id)
@@ -870,7 +903,6 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         optionsPushed += id
         val changes = buildList {
             selectedModelId?.let { if (it != defs.model) add("model" to it) }
-            selectedEffortValue?.let { if (it != defs.effort) add("effort" to it) }
             if (selectedModeId != defs.mode) add("mode" to selectedModeId)
         }
         if (changes.isEmpty()) return
@@ -880,11 +912,9 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun effortsOfSelected(): List<Effort> = selectedModel?.efforts.orEmpty()
-
     /** Keeps the effort valid for the selected model. */
     private fun validateEffort(preferred: String? = null) {
-        val efforts = effortsOfSelected()
+        val efforts = availableEfforts
         if (efforts.isEmpty()) { if (selectedEffortValue != null && models.isNotEmpty()) setEffort(null); return }
         if (efforts.any { it.id == selectedEffortValue }) return
         setEffort(efforts.firstOrNull { it.id == preferred }?.id ?: efforts.firstOrNull { it.id == "medium" }?.id ?: efforts[0].id)
@@ -893,7 +923,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     /** The open chat's own model, effort and mode (or the computer's current ones), when known. */
     private fun adoptChatOptions(o: Options) {
         o.model?.let { m -> if (m != selectedModelId && models.any { it.id == m }) setModel(m) }
-        o.effort?.let { e -> if (e != selectedEffortValue && effortsOfSelected().any { it.id == e }) setEffort(e) }
+        o.effort?.let { e -> if (e != selectedEffortValue && availableEfforts.any { it.id == e }) setEffort(e) }
         validateEffort()
         o.mode?.let { m -> if (m != selectedModeId && modes.any { it.id == m }) setModeId(m) }
     }
@@ -1154,7 +1184,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         when (moe.n4tsu.agyremote.ui.chat.ChatLinks.classify(link)) {
             moe.n4tsu.agyremote.ui.chat.ChatLinks.Kind.WEB -> pendingWebLink = link
             moe.n4tsu.agyremote.ui.chat.ChatLinks.Kind.FILE -> openFileLink(link)
-            moe.n4tsu.agyremote.ui.chat.ChatLinks.Kind.REFUSED -> toast(Texts.get(ctx, "agy_remote_doesn_t_open_this_kind_of_link", "AGY Remote doesn't open this kind of link."))
+            moe.n4tsu.agyremote.ui.chat.ChatLinks.Kind.REFUSED -> toast(Texts.get(ctx, "agy_remote_doesn_t_open_this_kind_of_link", "AGY doesn't open this kind of link."))
         }
     }
 
@@ -1348,11 +1378,13 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         if (modelsLoading) return
         modelsLoading = true
         if (force) modelsError = null
+        val requestedEngine = appSettings.selectedEngine.value
         viewModelScope.launch {
             try {
                 if (d.isLocal) {
                     when (val r = client(d).models(force)) {
                         is Result.Ok -> {
+                            if (!isLocalSelected || requestedEngine != appSettings.selectedEngine.value) return@launch
                             modelsNeedsAuth = r.value.needsAuth
                             modelsError = r.value.error
                             if (r.value.models.isNotEmpty() && r.value.models != models) {
@@ -1592,6 +1624,9 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         openSeq[id] = seq
         openInFlight += id
         try {
+            if (d.isLocal && !quiet && currentChatId == id && localTransport.selectConversation(id)) {
+                sync(d.id, full = true)
+            }
             when (val r = client(d).open(id)) {
                 is Result.Ok -> {
                     if (openSeq[id] != seq) return
@@ -1625,9 +1660,28 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun recentChatsInFolder(): List<ChatSummary> {
-        val f = currentFolderEntry ?: return chats.take(3)
-        return chats.filter { it.folder == f.path && it.host == f.host }.take(3)
+    /** Drawer actions are local only. A remote chat ID is never a path in the phone's history. */
+    fun deleteLocalChat(chat: ChatSummary) {
+        if (chat.host != PairedDevice.LOCAL_ENDPOINT_ID) return
+        viewModelScope.launch {
+            if (!localTransport.deleteConversation(chat.id)) {
+                toast(ctx.getString(R.string.local_delete_failed))
+            }
+        }
+    }
+
+    fun exportLocalChat(chat: ChatSummary, destination: android.net.Uri) {
+        if (chat.host != PairedDevice.LOCAL_ENDPOINT_ID) return
+        viewModelScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                val text = localTransport.exportMarkdown(chat.id) ?: return@withContext false
+                runCatching {
+                    val output = checkNotNull(ctx.contentResolver.openOutputStream(destination, "wt"))
+                    output.bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+                }.isSuccess
+            }
+            toast(ctx.getString(if (success) R.string.markdown_exported else R.string.markdown_export_failed))
+        }
     }
 
     // MARK: options
@@ -1635,6 +1689,10 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     private fun sendOptions(changes: List<Pair<String, String>>, onError: ((ApiError) -> Unit)? = null) {
         if (changes.isEmpty()) return
         val target = targetDevice ?: return
+        if (target.isLocal) {
+            for ((option, value) in changes) localTransport.applyOption(option, value)
+            return
+        }
         val chatId = currentChatId
         optionChangesPending++
         viewModelScope.launch {
@@ -1652,18 +1710,12 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun selectModel(m: Model) {
         Haptics.selection(ctx)
         setModel(m.id)
-        if (m.efforts.isEmpty()) setEffort(null)
-        else if (m.efforts.none { it.id == selectedEffortValue }) {
-            setEffort(
-                m.efforts.firstOrNull { it.id == "default" }?.id
-                    ?: m.efforts.firstOrNull { it.id == "medium" }?.id
-                    ?: m.efforts[0].id
-            )
-        }
-        sendOptions(listOfNotNull("model" to m.id, selectedEffortValue?.let { "effort" to it }))
+        validateEffort(appSettings.openCodeEffort.value)
+        sendOptions(listOfNotNull("model" to m.id, selectedEffort?.let { "effort" to it.id }))
     }
 
     fun selectEffort(id: String) {
+        if (availableEfforts.none { it.id == id }) return
         Haptics.selection(ctx)
         setEffort(id)
         sendOptions(listOf("effort" to id))
@@ -1850,7 +1902,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     /** Options sent with a turn; unset ones are left out. */
     private fun turnOptions() = JSONObject().apply {
         selectedModelId?.takeIf { it.isNotEmpty() }?.let { put("model", it) }
-        selectedEffortValue?.takeIf { it.isNotEmpty() }?.let { put("effort", it) }
+        selectedEffort?.let { put("effort", it.id) }
         if (selectedModeId.isNotEmpty()) put("mode", selectedModeId)
     }
 

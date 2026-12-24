@@ -34,6 +34,16 @@ data class MarketplacePluginEntry(
 ) {
     val installTarget: String get() = "$id@$marketplace"
     val requiresAuth: Boolean get() = authMode != PluginAuthMode.NONE
+
+    // A generic server key such as "mcp" (Supabase) is ambiguous in the CLI's server list.
+    internal val serverAliases: Set<String> get() = buildSet {
+        add(id)
+        add(id.removeSuffix("-plugin"))
+        mcpServerKey?.let { key ->
+            add("${id}_$key")
+            if (key !in setOf("mcp", "api")) add(key)
+        }
+    }
 }
 
 object MarketplacePluginCatalog {
@@ -406,13 +416,6 @@ object MarketplacePluginCatalog {
 
     private val byId: Map<String, MarketplacePluginEntry> = entries.associateBy { it.id.lowercase(Locale.ROOT) }
 
-    private val mcpTokenRelativePaths = listOf(
-        ".gemini/antigravity/mcp_oauth_tokens.json",
-        ".gemini/antigravity/mcp-oauth-tokens.json",
-        ".gemini/antigravity/mcp-oauth-tokens-v2.json",
-        ".gemini/antigravity/oauth-tokens-v2.json"
-    )
-
     fun findById(id: String): MarketplacePluginEntry? {
         return byId[id.trim().lowercase(Locale.ROOT)]
     }
@@ -438,114 +441,9 @@ object MarketplacePluginCatalog {
         homeDir: File,
         installedPluginIds: Set<String>
     ): Map<String, Boolean> {
-        val result = LinkedHashMap<String, Boolean>()
-        val normalizedInstalled = installedPluginIds.map { it.lowercase(Locale.ROOT) }.toSet()
-
-        val mcpTokenContents = mcpTokenRelativePaths.mapNotNull { rel ->
-            val file = File(homeDir, rel)
-            if (file.exists() && file.isFile && file.length() > 0L) {
-                runCatching { file.readText(Charsets.UTF_8).lowercase(Locale.ROOT) }.getOrNull()
-            } else {
-                null
-            }
-        }
-
-        val ghConnected = isGithubHostsFileConnected(File(homeDir, ".config/gh/hosts.yml"))
-
-        for (entry in entries) {
-            val idLower = entry.id.lowercase(Locale.ROOT)
-            val isInstalled = idLower in normalizedInstalled
-            val connected = when (entry.authMode) {
-                PluginAuthMode.NONE -> false
-                PluginAuthMode.GITHUB_DEVICE_FLOW -> ghConnected
-                PluginAuthMode.AGY_MCP_OAUTH -> {
-                    if (!isInstalled && mcpTokenContents.isEmpty()) {
-                        false
-                    } else {
-                        hasTokenMatchInJsonText(mcpTokenContents, entry)
-                    }
-                }
-                PluginAuthMode.AGY_PLUGIN_OAUTH -> {
-                    hasWorkspacePluginToken(homeDir, idLower, mcpTokenContents)
-                }
-            }
-            if (connected) {
-                result[entry.id] = true
-            }
-        }
-        return result
-    }
-
-    private fun isGithubHostsFileConnected(hostsFile: File): Boolean {
-        if (!hostsFile.exists() || !hostsFile.isFile || hostsFile.length() == 0L) return false
-        val text = runCatching { hostsFile.readText(Charsets.UTF_8) }.getOrDefault("")
-        return text.contains("oauth_token:", ignoreCase = true) ||
-            (text.contains("github.com", ignoreCase = true) && text.contains("user:", ignoreCase = true))
-    }
-
-    private fun hasTokenMatchInJsonText(
-        tokenContents: List<String>,
-        entry: MarketplacePluginEntry
-    ): Boolean {
-        if (tokenContents.isEmpty()) return false
-        val idLower = entry.id.lowercase(Locale.ROOT)
-        val shortName = idLower.removeSuffix("-plugin")
-        val keyTerms = buildSet {
-            add(idLower)
-            add(shortName)
-            entry.mcpServerKey?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() && it != "mcp" && it != "api" }?.let {
-                add(it)
-            }
-        }
-        return tokenContents.any { text ->
-            val looksPopulated = text.contains("token") || text.contains("access_token") || text.contains("refresh_token")
-            looksPopulated && keyTerms.any { term ->
-                text.contains("\"$term") ||
-                    text.contains("${term}_") ||
-                    text.contains("_$term") ||
-                    text.contains("mcp.$term.")
-            }
-        }
-    }
-
-    private fun hasWorkspacePluginToken(
-        homeDir: File,
-        pluginId: String,
-        tokenContents: List<String>
-    ): Boolean {
-        val pluginDataDir = File(homeDir, ".gemini/antigravity/plugin_data/$pluginId")
-        val explicitTokenFile = File(pluginDataDir, "token.json")
-        if (explicitTokenFile.exists() && explicitTokenFile.isFile && explicitTokenFile.length() > 10L) {
-            val text = runCatching { explicitTokenFile.readText(Charsets.UTF_8).lowercase(Locale.ROOT) }.getOrDefault("")
-            if (text.contains("token") || text.contains("refresh_token") || text.contains("access_token")) {
-                return true
-            }
-        }
-        val hasPluginDataCred = pluginDataDir.exists() && pluginDataDir.isDirectory &&
-            pluginDataDir.walkTopDown().maxDepth(3).any { f ->
-                if (!f.isFile || f.length() == 0L) return@any false
-                val name = f.name.lowercase(Locale.ROOT)
-                val looksLikeCredFile = name.contains("token") || name.contains("cred") || name.contains("oauth")
-                if (!looksLikeCredFile) return@any false
-                val text = runCatching { f.readText(Charsets.UTF_8).lowercase(Locale.ROOT) }.getOrDefault("")
-                text.contains("token") || text.contains("refresh_token") || text.contains("access_token")
-            }
-        if (hasPluginDataCred) return true
-
-        val configDir = File(homeDir, ".config/$pluginId")
-        val hasConfigCred = configDir.exists() && configDir.isDirectory &&
-            configDir.listFiles().orEmpty().any { f ->
-                if (!f.isFile || f.length() == 0L) return@any false
-                val name = f.name.lowercase(Locale.ROOT)
-                (name.contains("token") || name.contains("cred")) &&
-                    runCatching { f.readText(Charsets.UTF_8).lowercase(Locale.ROOT) }.getOrDefault("")
-                        .let { it.contains("access_token") || it.contains("refresh_token") || it.contains("token") }
-            }
-        if (hasConfigCred) return true
-
-        return tokenContents.any { text ->
-            (text.contains("token") || text.contains("access_token") || text.contains("refresh_token")) &&
-                (text.contains("\"$pluginId\"") || text.contains("\"${pluginId}:") || text.contains("${pluginId}_"))
-        }
+        val credentials = PluginCredentials(homeDir)
+        val installed = installedPluginIds.mapTo(mutableSetOf()) { it.trim().lowercase(Locale.ROOT) }
+        return entries.filter { it.requiresAuth && it.id in installed && credentials.stamp(it.id) != null }
+            .associate { it.id to true }
     }
 }
