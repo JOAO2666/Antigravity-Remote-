@@ -5,7 +5,7 @@ import android.content.pm.PackageManager
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
+import android.os.Build
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -53,7 +53,7 @@ class SecretBox(private val context: Context) {
     @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         runCatching { ks.getKey(alias, null) as? SecretKey }.getOrNull()?.let { return it }
-        val hasStrongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+        val hasStrongBox = Build.VERSION.SDK_INT >= 28 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         if (hasStrongBox) {
             try {
                 return generate(strongBox = true)
@@ -70,7 +70,7 @@ class SecretBox(private val context: Context) {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
-            .setIsStrongBoxBacked(strongBox)
+            .apply { if (Build.VERSION.SDK_INT >= 28 && strongBox) setIsStrongBoxBacked(true) }
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run { init(spec); generateKey() }
     }
@@ -78,6 +78,6 @@ class SecretBox(private val context: Context) {
     private fun info(key: SecretKey): Boolean {
         val f = javax.crypto.SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
         val i = f.getKeySpec(key, android.security.keystore.KeyInfo::class.java) as android.security.keystore.KeyInfo
-        return i.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
+        return Build.VERSION.SDK_INT >= 31 && i.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
     }
 }

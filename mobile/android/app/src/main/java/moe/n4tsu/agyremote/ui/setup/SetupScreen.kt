@@ -362,9 +362,11 @@ private fun PasteField(value: String, onChange: (String) -> Unit, onPair: () -> 
 
 @Composable
 private fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
+    val overflow = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 600)
+        Modifier.verticalScroll(rememberScrollState()) else Modifier
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 520.dp).fillMaxWidth().fillMaxSize().padding(horizontal = 28.dp),
+            Modifier.widthIn(max = 520.dp).fillMaxSize().then(overflow).padding(horizontal = 28.dp),
             verticalArrangement = Arrangement.Center,
             content = content,
         )

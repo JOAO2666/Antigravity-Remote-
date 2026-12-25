@@ -67,6 +67,8 @@ class Store(context: Context) {
         }.getOrDefault(emptyList())
         set(v) = setSecret("devices", JSONArray(v.map { it.json() }).toString())
 
+    fun clearDeviceTickets() { prefs.edit().remove("devices").apply() }
+
     var selectedDeviceId: String?
         get() = prefs.getString("selectedDevice", null)
         set(v) = prefs.edit().putString("selectedDevice", v).apply()

@@ -35,6 +35,11 @@ class AlpineManager(private val context: Context) {
     companion object {
         private const val TAG = "AlpineManager"
         private val configLock = Any()
+
+        // The pinned root filesystem, loaders and CLI downloads are AArch64-only.
+        internal fun canRunLocalCli(is64Bit: Boolean, abis: List<String>) =
+            is64Bit && "arm64-v8a" in abis
+
         const val ALPINE_MINIROOTFS_URL = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz"
         const val ALPINE_MINIROOTFS_SHA256 = "ead8a4b37867bd19e7417dd078748e2312c0aea364403d96758d63ea8ff261ea"
         private const val CERT_ASSET_NAME = "cacert.pem"
@@ -778,6 +783,14 @@ EOF
         installMutex.withLock {
             runCatching {
             val appSettings = AppSettings.getInstance(context)
+
+            if (!canRunLocalCli(android.os.Process.is64Bit(), android.os.Build.SUPPORTED_ABIS.toList())) {
+                val message = com.androidworkspace.ui.i18n.AppLocalization.tr(context,
+                    "Local Linux requires 64-bit ARM Android. Pair a computer to use AGY on this device.",
+                    "O Linux local exige Android ARM de 64 bits. Pareie um computador para usar o AGY neste dispositivo.")
+                updateState(AlpineInstallState.Error(message), onProgress)
+                throw IllegalStateException(message)
+            }
 
             // 0. Pre-flight storage check (minimum 60 MB usable space)
             val usableSpace = context.filesDir.usableSpace

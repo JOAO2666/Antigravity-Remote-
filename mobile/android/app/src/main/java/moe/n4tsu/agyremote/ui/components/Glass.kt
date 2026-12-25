@@ -82,7 +82,7 @@ val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 val LocalGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /** Liquid glass needs RuntimeShader (API 33) for the lens. */
-private val liquidGlassSupported = com.kyant.backdrop.isRuntimeShaderSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+private val liquidGlassSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && com.kyant.backdrop.isRuntimeShaderSupported()
 
 /** Provides both the haze state (fallback) and a Liquid Glass backdrop to [content]. */
 @Composable

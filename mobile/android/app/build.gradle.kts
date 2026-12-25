@@ -28,17 +28,27 @@ fun signingValue(name: String): String? =
 val unsignedRelease = providers.gradleProperty("AGY_UNSIGNED_RELEASE").orNull.toBoolean()
 val uploadStoreFile = signingValue("AGY_UPLOAD_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
 
+// Only change platform compatibility. Both builds launch the same activity and Compose UI.
+val compat = providers.gradleProperty("AGY_ANDROID_81").orNull.toBoolean()
+
 android {
     namespace = "moe.n4tsu.agyremote"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "moe.n4tsu.agyremote"
-        minSdk = 31
+        minSdk = if (compat) 27 else 31
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.3.9"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        versionCode = 16
+        versionName = "1.4.1"
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (compat) abiFilters += "armeabi-v7a"
+        }
+    }
+
+    if (compat) {
+        sourceSets.getByName("main").jniLibs.setSrcDirs(listOf("../compat/src/main/jniLibs"))
     }
 
     externalNativeBuild {
@@ -74,6 +84,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    if (compat) {
+        sourceSets.getByName("test").kotlin.srcDir("src/compatTest/java")
+    }
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -116,6 +129,7 @@ kotlin {
 val buildRust by tasks.registering(Exec::class) {
     group = "native"
     workingDir = rootProject.projectDir
+    if (compat) environment("AGY_ANDROID_81", "true")
     commandLine("bash", "native/build-rust.sh")
 }
 

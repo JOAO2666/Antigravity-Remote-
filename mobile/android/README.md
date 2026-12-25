@@ -1,6 +1,6 @@
 # AGY para Android
 
-O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A versão 1.3.9 usa `versionCode = 14`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK é destinado a dispositivos `arm64-v8a`.
+O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A versão 1.4.1 usa `versionCode = 16`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK padrão é destinado a dispositivos `arm64-v8a`.
 
 ## Preparar o ambiente
 
@@ -27,6 +27,23 @@ python3 tools/verify_release.py app/build/outputs/apk/release/app-release.apk
 ```
 
 Use `--unsigned` no verificador somente para um APK preparado para assinatura externa.
+
+## Android 8.1
+
+Para gerar o APK compatível com Android 8.1 (API 27), use as mesmas ferramentas descritas acima e execute os comandos abaixo em `mobile/android/`. A compilação mantém o identificador, o tema, o assistente de configuração e a tela de conversa do aplicativo do celular. As duas compilações usam o mesmo caminho de saída. Guarde o APK gerado antes de trocar de configuração.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi
+AGY_ANDROID_81=true bash native/prepare-runtime.sh
+AGY_ANDROID_81=true bash native/build-rust.sh
+./gradlew -PAGY_ANDROID_81=true :app:testDebugUnitTest :app:assembleRelease
+python3 tools/test_release.py
+python3 tools/verify_release.py --compat app/build/outputs/apk/release/app-release.apk
+```
+
+A opção `AGY_ANDROID_81` seleciona o nível de API e as bibliotecas de `compat/src/main/jniLibs/`. O Android escolhe a arquitetura ao instalar o APK. O transporte P2P, a ponte do terminal e o leitor de QR estão presentes em `arm64-v8a` e `armeabi-v7a`. Os motores locais usam Alpine para AArch64. Em sistemas de 32 bits, use o pareamento com o computador.
+
+O `Android81Test` executa a atividade principal com Robolectric em Android 8.1. Verifica o assistente, o formulário de pareamento, o chat, o menu de anexos, a escala em telas pequenas e a leitura de fotos. O teste não substitui a validação do firmware, do teclado, da câmera ou do PRoot no aparelho.
 
 ## Assinatura e instalação
 

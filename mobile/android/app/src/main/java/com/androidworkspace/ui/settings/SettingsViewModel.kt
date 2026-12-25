@@ -957,14 +957,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun refreshStorageInfo() {
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
-            val nativeLibDir = File(app.applicationInfo.nativeLibraryDir)
+            val nativeLibDir = app.applicationInfo.nativeLibraryDir?.let(::File)
             val updatesDir = File(app.filesDir, "updates")
             val alpineDir = File(app.filesDir, "alpine")
             val brainDir = File(app.filesDir, "home/.gemini/antigravity-cli/brain")
             val workspacesDir = File(app.filesDir, "home/workspaces")
             val cacheDir = app.cacheDir
 
-            val binariesBytes = calculateDirSize(nativeLibDir, maxDepth = 2)
+            val binariesBytes = nativeLibDir?.let { calculateDirSize(it, maxDepth = 2) } ?: 0L
             val updatesBytes = calculateDirSize(updatesDir, maxDepth = 3)
             val alpineBytes = calculateDirSize(alpineDir, maxDepth = 4)
             val brainBytes = calculateDirSize(brainDir, maxDepth = 5)

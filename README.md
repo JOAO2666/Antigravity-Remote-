@@ -2,8 +2,8 @@
 
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
-![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.9%20%C2%B7%2014-15803D?style=flat-square)
+![Compatibilidade com Android 8.1](https://img.shields.io/badge/Android-8.1%2B%20%C2%B7%20ARM-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.4.1%20%C2%B7%2016-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
@@ -15,6 +15,12 @@
 | No computador | Inicie o [conector](#pareamento-com-o-computador), gere o código de pareamento e confirme a conexão. Escolha a pasta do projeto no menu lateral. |
 
 O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
+
+## Android 8.1 e telas pequenas
+
+O [APK de compatibilidade](mobile/android/README.md#android-81) da versão 1.4.1 abre a mesma interface do celular, inclusive no relógio. Em telas pequenas, o Android ajusta a escala da janela. O assistente inicial permite rolar o conteúdo quando ele ultrapassa a altura disponível.
+
+O dispositivo precisa aceitar APKs e executar Android 8.1 ou superior. O pareamento com o computador está disponível em ARM de 32 e 64 bits. Os binários do Linux local exigem Android ARM64 e suporte a PRoot. A disponibilidade de câmera, microfone e efeitos gráficos depende do aparelho.
 
 ## O que mudou no Android 1.3.9
 
@@ -130,7 +136,7 @@ Use apenas pastas que deseja disponibilizar ao agente. A configuração de [push
 
 ## Compilação do Android
 
-Use JDK 17 ou superior, Android SDK 37, NDK, CMake e Rust estável com `rustup`. Os passos completos, a assinatura e a validação do APK estão no [guia do módulo Android](mobile/android/README.md).
+Use JDK 17 ou superior, Android SDK 37, NDK, CMake e Rust estável com `rustup`. Os comandos abaixo geram o APK padrão para Android 12 ou superior. Os passos completos, a assinatura e a validação do APK estão no [guia do módulo Android](mobile/android/README.md).
 
 ```sh
 cd mobile/android

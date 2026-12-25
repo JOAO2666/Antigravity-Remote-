@@ -4,6 +4,7 @@ local.properties
 .idea/
 *.iml
 app/src/main/jniLibs/
+compat/src/main/jniLibs/
 
 # Generated CMake / Ninja state and native objects
 .cxx/

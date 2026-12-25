@@ -74,7 +74,7 @@ class GlibcSymlinkManager(val context: Context) {
         if (EngineUpdateManager.getInstance(context).getInstalledUpdatedEngine() != null) {
             return true
         }
-        val bundledEngine = File(nativeLibDir, "libagy_engine.so")
+        val bundledEngine = File(context.applicationInfo.nativeLibraryDir ?: return false, "libagy_engine.so")
         return bundledEngine.exists() && bundledEngine.length() >= 1024 * 1024L && bundledEngine.canRead()
     }
 

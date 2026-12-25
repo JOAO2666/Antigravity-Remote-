@@ -1,5 +1,7 @@
 package moe.n4tsu.agyremote
 
+import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -29,6 +31,14 @@ import moe.n4tsu.agyremote.ui.workspace.WorkspaceScreen
 class MainActivity : ComponentActivity() {
     private val vm: WorkspaceViewModel by viewModels()
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.confirmNotifications(it) }
+
+    override fun attachBaseContext(base: Context) {
+        // Keep the original phone layout on tiny displays. Set Android's logical
+        // density once so dialogs, touch coordinates and the IME use the same scale.
+        val cfg = base.resources.configuration
+        val adjusted = phoneLayoutConfiguration(cfg)
+        super.attachBaseContext(if (adjusted == null) base else base.createConfigurationContext(adjusted))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,5 +120,21 @@ class MainActivity : ComponentActivity() {
         if (data.scheme == "agy-rem") {
             vm.handleLink(data)
         }
+    }
+}
+
+internal fun phoneLayoutConfiguration(cfg: Configuration): Configuration? {
+    val width = cfg.screenWidthDp
+    val height = cfg.screenHeightDp
+    if (width <= 0 || height <= 0 || cfg.densityDpi <= 0) return null
+    if (width >= 320 && (height >= 460 || width > 480)) return null
+    val scale = minOf(width / 360f, height / 460f)
+    val density = (cfg.densityDpi * scale).toInt().coerceAtLeast(1)
+    val ratio = cfg.densityDpi.toFloat() / density
+    return Configuration().apply {
+        densityDpi = density
+        screenWidthDp = (width * ratio).toInt()
+        screenHeightDp = (height * ratio).toInt()
+        smallestScreenWidthDp = minOf(screenWidthDp, screenHeightDp)
     }
 }

@@ -4,6 +4,7 @@
 #
 #   ANDROID_NDK_HOME  NDK to use (default: newest under $ANDROID_HOME/ndk or ~/Library/Android/sdk/ndk)
 #   ABIS              space-separated ABIs (default: "arm64-v8a x86_64")
+#   AGY_ANDROID_81         true for Android 8.1, ARM32 and ARM64 in the compat directory
 #   PROFILE           release (default) or debug
 # Rust targets needed: rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
 set -euo pipefail
@@ -11,8 +12,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"   # repo root; the Cargo workspace is $ROOT/server
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)}"
-API=31
-ABIS="${ABIS:-arm64-v8a x86_64}"
+DEST="$HERE/../app/src/main/jniLibs"
+if [[ "${AGY_ANDROID_81:-false}" == true ]]; then
+  API=27
+  ABIS="arm64-v8a armeabi-v7a"
+  DEST="$HERE/../compat/src/main/jniLibs"
+else
+  API=31
+  ABIS="${ABIS:-arm64-v8a x86_64}"
+fi
 PROFILE="${PROFILE:-release}"
 # Prefer rustup's cargo: a Homebrew cargo has no Android std.
 CARGO="${CARGO:-$( [ -x "$HOME/.cargo/bin/cargo" ] && echo "$HOME/.cargo/bin/cargo" || echo cargo )}"
@@ -36,8 +44,8 @@ for abi in $ABIS; do
   export "AR_${lower}=$BIN/llvm-ar"
   flag=""; [ "$PROFILE" = release ] && flag="--release"
   (cd "$ROOT/server" && "$CARGO" build -p agy-p2p-jni --target "$target" $flag)
-  mkdir -p "$HERE/../app/src/main/jniLibs/$abi"
-  cp "$ROOT/server/target/$target/$PROFILE/libagy_p2p_jni.so" "$HERE/../app/src/main/jniLibs/$abi/"
-  "$BIN/llvm-strip" "$HERE/../app/src/main/jniLibs/$abi/libagy_p2p_jni.so" || true
+  mkdir -p "$DEST/$abi"
+  cp "${CARGO_TARGET_DIR:-$ROOT/server/target}/$target/$PROFILE/libagy_p2p_jni.so" "$DEST/$abi/"
+  "$BIN/llvm-strip" "$DEST/$abi/libagy_p2p_jni.so" || true
   echo "built $abi"
 done
