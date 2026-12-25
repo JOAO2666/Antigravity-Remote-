@@ -109,4 +109,12 @@
     <string name="wait_engine_change">Aguarde o fim da resposta para trocar de motor.</string>
     <string name="select_local_engine">Selecionar motor local</string>
     <string name="navigate_back">Voltar</string>
+    <string name="local_alerts">Esta versão usa notificações do Android nas conversas enquanto o AGY está em execução. O envio remoto com o app fechado exige Firebase.</string>
+    <string name="local_alert_done">Sua resposta está pronta.</string>
+    <string name="local_alert_action">Abra a conversa para responder.</string>
+    <string name="remove_quote">Remover citação</string>
+    <string name="about_tagline">Seu projeto, onde você estiver</string>
+    <string name="about_origin">Como nasceu o AGY</string>
+    <string name="about_projects">Projetos no GitHub</string>
+    <string name="about_story">Quando uma tarefa ficava rodando no Antigravity no computador, fazia falta um app Android para acompanhar o progresso, revisar mudanças e responder longe da mesa. Foi assim que nasceu o AGY.\n\nHoje você pode parear o computador ou rodar um ambiente Linux no próprio celular. O chat, a voz, os arquivos e o terminal ficam no mesmo lugar.</string>
 </resources>

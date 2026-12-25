@@ -1,5 +1,6 @@
 package moe.n4tsu.agyremote.ui.sheets
 
+import moe.n4tsu.agyremote.ui.workspace.LocalToolPages
 import android.Manifest
 import android.content.pm.PackageManager
 import kotlinx.coroutines.launch
@@ -87,43 +88,46 @@ import moe.n4tsu.agyremote.ui.workspace.modeIcon
 fun SettingsSheet(
     vm: WorkspaceViewModel,
     onDismiss: () -> Unit,
-    onModel: () -> Unit,
-    onComputers: () -> Unit,
-    onNotificationsExplainer: () -> Unit,
+    onScan: () -> Unit,
     onOpenTool: ((String) -> Unit)? = null,
-    onUsage: (() -> Unit)? = null,
 ) {
     var page by remember { mutableStateOf("main") }
     AppSheet(onDismiss, large = true) {
-        // Opening another sheet from here slides Settings down first (iOS presentAfterSettings).
         val hideThen = LocalHideSheetThen.current
-        val onModel = { hideThen?.invoke(onModel) ?: onModel() }
-        val onComputers = { hideThen?.invoke(onComputers) ?: onComputers() }
-        val onUsageAction = onUsage?.let { cb -> { hideThen?.invoke(cb) ?: cb() } }
+        val main = { page = "main" }
+        val signIn = { onDismiss(); vm.requestLocalSignIn() }
         val openToolAfterHide: (String) -> Unit = { t ->
             val run: () -> Unit = { onDismiss(); onOpenTool?.invoke(t) }
             hideThen?.invoke(run) ?: run()
         }
-        androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
-        SheetPages(page, { it == "main" }) { shown -> when (shown) {
-            "computer" -> ComputerPage(vm, onBack = { page = "main" }, onDone = onDismiss, onComputers = onComputers)
+        androidx.activity.compose.BackHandler(enabled = page != "main") { page = if (page == "connectors") "computer" else "main" }
+        SheetPages(page, { it == "main" }, pop = { from, to -> to == "main" || from == "connectors" && to == "computer" }) { shown -> when (shown) {
+            "computer" -> ComputerPage(vm, onBack = { page = "main" }, onDone = onDismiss, onComputers = { page = "connectors" })
+            "connectors" -> ComputerPickerSheet(vm, onDismiss, onScan, back = { page = "computer" })
+            "model" -> ModelPickerSheet(vm, onSignIn = signIn, back = main, onDismiss = onDismiss)
+            "usage" -> UsageSheet(vm, onSignIn = signIn, back = main, onDismiss = onDismiss)
+            "about" -> AboutAgyPage(main)
             "appearance" -> AppearancePage(vm, onBack = { page = "main" }, onDone = onDismiss)
             "reset" -> ResetPage(vm, onBack = { page = "main" }, onDone = onDismiss)
             "licenses" -> LicensesPage(onBack = { page = "main" })
-            "notifications" -> NotificationsPage(vm, onBack = { page = "main" }, onDone = onDismiss, onExplainer = onNotificationsExplainer)
-            "local" -> LocalRuntimePage(vm, onBack = { page = "main" }, onOpenTool = openToolAfterHide)
+            "notifications" -> NotificationsPage(vm, onBack = main)
+            "local" -> LocalToolPages(vm, onDismiss, openToolAfterHide) { open ->
+                LocalRuntimePage(vm, onBack = main, onOpenTool = open)
+            }
             "voice" -> VoicePage(vm, onBack = { page = "main" }, onOpenVoice = { openToolAfterHide("voice") })
-            "ecosystem" -> EcosystemPages(vm, onBack = { page = "main" }, onTool = openToolAfterHide, close = onDismiss)
-            else -> MainPage(vm, onDone = onDismiss, onModel = onModel, onUsage = onUsageAction, go = { page = it })
+            "ecosystem" -> LocalToolPages(vm, onDismiss, openToolAfterHide) { open ->
+                EcosystemPages(vm, onBack = main, onTool = open, close = onDismiss)
+            }
+            else -> MainPage(vm, onDone = onDismiss, onModel = { page = "model" }, onUsage = { page = "usage" }, go = { page = it })
         } }
     }
     if (vm.showNotificationExplainer) {
-        NotificationsExplainerSheet(onDismiss = { vm.showNotificationExplainer = false }, onAllowed = {}, alreadyOn = vm.notificationsEnabled, onConfirm = { vm.confirmNotificationsTapped() })
+        NotificationsExplainerSheet(remotePush = vm.firebaseReady, onDismiss = { vm.showNotificationExplainer = false }, alreadyOn = vm.notificationsEnabled, onConfirm = { vm.confirmNotificationsTapped() })
     }
 }
 
 @Composable
-private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> Unit, onUsage: (() -> Unit)?, go: (String) -> Unit) {
+private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> Unit, onUsage: () -> Unit, go: (String) -> Unit) {
     val c = LocalAppColors.current
     var confirmReset by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -155,17 +159,8 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
         Group(listOfNotNull(
             { SheetRow(stringResource(R.string.notifications), Icons.Outlined.NotificationsNone, value = stringResource(if (vm.notificationsEnabled) R.string.on else R.string.off), chevron = true, onClick = { go("notifications") }) },
             { SheetRow(stringResource(R.string.appearance), Icons.Outlined.Contrast, value = themeName(vm.theme), chevron = true, onClick = { go("appearance") }) },
-            onUsage?.let { cb ->
-                @Composable {
-                    SheetRow(
-                        stringResource(R.string.usage),
-                        Icons.Outlined.Speed,
-                        value = vm.gaugePercent?.let { "$it%" },
-                        chevron = true,
-                        onClick = cb,
-                    )
-                }
-            },
+            { SheetRow(stringResource(R.string.usage), Icons.Outlined.Speed, value = vm.gaugePercent?.let { "$it%" },
+                chevron = true, onClick = onUsage) },
             { SheetRow(stringResource(R.string.local_runtime), Icons.Outlined.Smartphone, value = if (vm.isLocalRuntimeReady) vm.appSettings.selectedEngine.value.displayName else stringResource(R.string.local_setup_needed), chevron = true, onClick = { go("local") }) },
             { SheetRow(stringResource(R.string.voice_audio), Icons.Outlined.Mic, chevron = true, onClick = { go("voice") }) },
             { SheetRow(stringResource(R.string.ecosystem), Icons.Outlined.Extension, chevron = true, onClick = { go("ecosystem") }) },
@@ -193,11 +188,9 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
         SectionHeader(stringResource(R.string.about))
         Group(listOf(
             {
-                Column {
-                    SheetRow(stringResource(R.string.version), Icons.Outlined.Info, value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    Text(stringResource(R.string.app_credits), style = AppType.sans(13f, color = LocalAppColors.current.onSurfaceVariant),
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
-                }
+                SheetRow(stringResource(R.string.version), Icons.Outlined.Info,
+                    value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    chevron = true, onClick = { go("about") })
             },
             { SheetRow(stringResource(R.string.license), Icons.Outlined.Description, value = "AGPL-3.0", chevron = true, onClick = { go("licenses") }) },
             {
@@ -526,9 +519,10 @@ private fun AppearancePage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: (
 }
 
 @Composable
-private fun NotificationsPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: () -> Unit, onExplainer: () -> Unit) {
+private fun NotificationsPage(vm: WorkspaceViewModel, onBack: () -> Unit) {
     val c = LocalAppColors.current
     val names = listOf("finished" to R.string.finished, "failed" to R.string.failed, "approval" to R.string.needs_approval, "cli_released" to R.string.agy_cli_session_released)
+        .filter { vm.firebaseReady || it.first != "cli_released" }
     var kinds by remember { mutableStateOf(names.associate { (k, _) -> k to vm.notifyKind(k) }) }
     SheetBar(stringResource(R.string.notifications), onBack = onBack)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 28.dp).navigationBarsPadding()) {
@@ -537,6 +531,7 @@ private fun NotificationsPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone
                 AppToggle(vm.notificationsEnabled, { on -> vm.requestNotifications(on) })
             }
         })
+        if (!vm.firebaseReady) SectionFooter(stringResource(R.string.local_alerts))
         Text(stringResource(R.string.how_notifications_work), style = AppType.sans(13f, color = c.primary),
             modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 8.dp).plainClickable { vm.showNotificationExplainer = true })
         androidx.compose.animation.AnimatedVisibility(vm.notificationsEnabled,
@@ -561,7 +556,7 @@ private fun NotificationsPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone
 @Composable
 private fun LocalRuntimePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenTool: (String) -> Unit) {
     val ready = remember { vm.isLocalRuntimeReady }
-    val engine = vm.appSettings.selectedEngine.value
+    val engine by vm.appSettings.selectedEngine.collectAsState()
     val queuedMode by vm.appSettings.queuedMessagesMode.collectAsState()
     val sandboxMode by vm.appSettings.sandboxMode.collectAsState()
     val showThinking by vm.appSettings.showThinking.collectAsState()
@@ -631,7 +626,7 @@ private fun VoicePage(vm: WorkspaceViewModel, onBack: () -> Unit, onOpenVoice: (
 
 @Composable
 private fun EcosystemPages(vm: WorkspaceViewModel, onBack: () -> Unit, onTool: (String) -> Unit, close: () -> Unit) {
-    var page by remember { mutableStateOf<String?>(null) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val back = { page = null }
     androidx.activity.compose.BackHandler(enabled = page != null) { back() }
     val settingsVm: com.androidworkspace.ui.settings.SettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()

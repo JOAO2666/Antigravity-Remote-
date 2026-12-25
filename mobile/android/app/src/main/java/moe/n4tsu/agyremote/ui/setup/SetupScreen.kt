@@ -630,7 +630,7 @@ private fun ReadyPage(vm: WorkspaceViewModel) {
     val failed = conn == WorkspaceViewModel.SetupConnection.FAILED
     val context = LocalContext.current
     var explainer by remember { mutableStateOf(false) }
-    if (explainer || vm.showNotificationExplainer) NotificationsExplainerSheet(onDismiss = { explainer = false; vm.showNotificationExplainer = false }, onAllowed = {}, alreadyOn = vm.notificationsEnabled, onConfirm = { explainer = false; vm.confirmNotificationsTapped() })
+    if (explainer || vm.showNotificationExplainer) NotificationsExplainerSheet(remotePush = vm.firebaseReady, onDismiss = { explainer = false; vm.showNotificationExplainer = false }, alreadyOn = vm.notificationsEnabled, onConfirm = { explainer = false; vm.confirmNotificationsTapped() })
     PageColumn {
         androidx.compose.animation.AnimatedContent(conn, label = "readyTitle") { s ->
             Text(when (s) {

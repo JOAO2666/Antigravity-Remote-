@@ -181,6 +181,38 @@ class ExternalTurnPipelineTest {
         transport.close()
     }
 
+    @Test(timeout = 30_000) fun codexAccountQuotaReachesThePlanGauge() {
+        val settings = AppSettings.getInstance(app)
+        settings.setSelectedEngine(EngineType.CODEX)
+        val transport = LocalWorkspaceTransport(app)
+        fun read() = Limits.from(transport.request(LocalWorkspaceTransport.TICKET, "limits.get", JSONObject(), 4000))
+        assertTrue(read().limits.isEmpty())
+        val auth = com.androidworkspace.runtime.CodexAuthManager(app).getAuthFile()
+        auth.parentFile!!.mkdirs()
+        auth.writeText("""{"tokens":{"access_token":"offline-fixture"}}""")
+        val executable = File(app.applicationInfo.nativeLibraryDir, "libproot.so")
+        executable.writeText("""
+            #!/bin/sh
+            printf '%s\n' "${'$'}@" > '${argsFile.absolutePath}'
+            read init
+            echo '{"id":1,"result":{}}'
+            read ready
+            read query
+            echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":18,"windowDurationMins":300},"secondary":{"usedPercent":41,"windowDurationMins":10080}}}}'
+        """.trimIndent())
+        assertTrue(executable.setExecutable(true, true))
+        val result = read()
+        assertEquals(result.error, 2, result.limits.size)
+        assertEquals(59.0, result.forModel("gpt-5-codex", null)!!.remaining, 0.0)
+        assertTrue("app-server" in argsFile.readLines())
+        assertFalse("exec" in argsFile.readLines())
+        auth.writeText("""{"OPENAI_API_KEY":"offline-fixture"}""")
+        val api = read()
+        assertTrue(api.limits.isEmpty())
+        assertTrue(api.error.orEmpty().contains("API"))
+        transport.close()
+    }
+
     @Test(timeout = 30_000) fun codexWritesItsThreadIdAndExecutesResume() = runBlocking {
         val settings = AppSettings.getInstance(app)
         settings.setSelectedEngine(EngineType.CODEX)
@@ -189,6 +221,8 @@ class ExternalTurnPipelineTest {
             writeText("""{"tokens":{"access_token":"offline-fixture"}}""")
         }
         val transport = LocalWorkspaceTransport(app)
+        transport.applyOption("model", "gpt-5-codex")
+        transport.applyOption("effort", "high")
         val thread = "019368ae-1ad1-70d7-9fb2-92b4cad3f871"
         installScript("""
             {"type":"thread.started","thread_id":"$thread"}
@@ -202,6 +236,7 @@ class ExternalTurnPipelineTest {
         StreamJsonManager.getInstance(app).resetConversationSession()
         turn(transport, "Continue.", thread)
         assertTrue(argsFile.readLines().windowed(2).contains(listOf("resume", thread)))
+        assertTrue(argsFile.readLines().windowed(2).contains(listOf("-c", "model_reasoning_effort=\"high\"")))
         assertEquals(4, manager.loadConversationMessages(thread).size)
         transport.close()
     }

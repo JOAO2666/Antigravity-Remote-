@@ -1,6 +1,6 @@
 # Push notifications on Android (FCM)
 
-Android notifications use the same end-to-end scheme as iOS: the phone makes a 256-bit key,
+Remote push notifications use the same end-to-end scheme as iOS. The phone makes a 256-bit key,
 hands it to each computer over the encrypted P2P link (`notifications.register`, with
 `"platform": "fcm"`), and `agy-connector` seals every notification with ChaCha20-Poly1305 into a
 fixed-size 540-byte blob. The push relay forwards that blob to Firebase Cloud Messaging as a
@@ -26,10 +26,11 @@ secrets on the relay.
 
 Copy it to `mobile/android/app/google-services.json`.
 
-The file is listed in `.gitignore`, so **never commit it**. When it is missing, the build still works:
-Gradle prints `AGY: app/google-services.json not found, building without Firebase` and leaves out
-the google-services plugin. That build runs normally, but turning notifications on shows "Couldn't
-turn on notifications: Firebase is not configured in this build".
+Keep this file out of Git. It is already ignored. If it is missing, Gradle skips the Google
+Services plugin. From AGY 1.3.9 onward the app can still post Android notifications for
+turns it is actively following. These alerts respect the system permission, per-event
+settings and the current chat. A paired computer needs FCM to deliver updates after
+Android stops the app process. Local turns always use Android notifications.
 
 ```sh
 cd mobile/android

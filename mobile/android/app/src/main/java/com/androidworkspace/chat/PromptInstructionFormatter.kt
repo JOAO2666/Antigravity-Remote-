@@ -37,7 +37,8 @@ object PromptInstructionFormatter {
 
 **6. Formato da resposta**
 - Use títulos para separar as questões (ex.: **Questão 1**, **Questão 2**).
-- Pode usar listas numeradas ou blocos de cálculo para deixar os passos visíveis."""
+- Pode usar listas numeradas ou blocos de cálculo para deixar os passos visíveis.
+- Use LaTeX para fórmulas. Delimite expressões no texto com \( e \) e equações destacadas com \[ e \]. Use \frac para frações e chaves para índices com várias letras."""
 
     /**
      * Strips prepended custom response instructions from stored user prompts or DB titles,

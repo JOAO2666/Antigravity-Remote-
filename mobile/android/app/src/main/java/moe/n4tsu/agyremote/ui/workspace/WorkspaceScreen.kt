@@ -138,7 +138,6 @@ import moe.n4tsu.agyremote.ui.sheets.AddSheet
 import moe.n4tsu.agyremote.ui.sheets.ComputerPickerSheet
 import moe.n4tsu.agyremote.ui.sheets.FolderPickerSheet
 import moe.n4tsu.agyremote.ui.sheets.ModelPickerSheet
-import moe.n4tsu.agyremote.ui.sheets.NotificationsExplainerSheet
 import moe.n4tsu.agyremote.ui.sheets.QrScannerSheet
 import moe.n4tsu.agyremote.ui.sheets.SearchSheet
 import moe.n4tsu.agyremote.ui.sheets.SettingsSheet
@@ -161,7 +160,7 @@ import androidx.compose.ui.unit.Dp
 import moe.n4tsu.agyremote.net.Model
 import kotlin.math.max
 
-enum class Sheet { MODEL, USAGE, ADD, SETTINGS, COMPUTERS, SEARCH, SCANNER, NOTIFICATIONS }
+enum class Sheet { MODEL, USAGE, ADD, SETTINGS, COMPUTERS, SEARCH, SCANNER }
 
 @Composable
 fun WorkspaceScreen(vm: WorkspaceViewModel) {
@@ -306,17 +305,16 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
         Sheet.MODEL -> ModelPickerSheet(vm, onSignIn = { vm.requestLocalSignIn() }) { sheet = null }
         Sheet.USAGE -> UsageSheet(vm, onSignIn = { vm.requestLocalSignIn() }) { sheet = null }
         Sheet.ADD -> AddSheet(vm, composer, onOpenTool = openTool) { sheet = null }
-        Sheet.SETTINGS -> SettingsSheet(vm, onDismiss = { sheet = null }, onModel = { sheet = Sheet.MODEL }, onComputers = { sheet = Sheet.COMPUTERS }, onNotificationsExplainer = { sheet = Sheet.NOTIFICATIONS }, onOpenTool = openTool, onUsage = { sheet = Sheet.USAGE })
-        Sheet.COMPUTERS -> ComputerPickerSheet(vm, onDismiss = { sheet = null }, onScan = { sheet = Sheet.SCANNER }, onOpenLocalSetup = { toolScreen = LocalToolScreen.LOCAL_SETUP })
+        Sheet.SETTINGS -> SettingsSheet(vm, onDismiss = { sheet = null }, onScan = { sheet = Sheet.SCANNER }, onOpenTool = openTool)
+        Sheet.COMPUTERS -> ComputerPickerSheet(vm, onDismiss = { sheet = null }, onScan = { sheet = Sheet.SCANNER })
         Sheet.SEARCH -> SearchSheet(vm, onDismiss = { sheet = null }) { id -> sheet = null; closeDrawer(); vm.openChat(id) }
         Sheet.SCANNER -> QrScannerSheet(onDismiss = { sheet = null }) { code -> sheet = null; scope.launch { vm.pair(code) } }
-        Sheet.NOTIFICATIONS -> NotificationsExplainerSheet(onDismiss = { sheet = null }) { vm.setNotifications(true); sheet = null }
         null -> {}
     }
     if (vm.folderPickerFor != null) {
         FolderPickerSheet(vm, onDismiss = { vm.folderPickerFor = null }) { folder ->
             vm.setFolderForPendingChat(folder) {
-                val sent = vm.send(composer.value.text, composer.attachments.toList()) { rejected -> composer.attachments.removeAll { it.id in rejected } }
+                val sent = vm.send()
                 if (sent) {
                     composer.value = androidx.compose.ui.text.input.TextFieldValue("")
                     composer.attachments.clear()
@@ -455,7 +453,7 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
                         contentPadding = PaddingValues(top = statusTop + Metrics.HEADER_HEIGHT.dp + 18.dp, bottom = composerDp + 16.dp),
                         jumpBottom = composerDp, showJumpButton = true,
                         onQuote = { reply ->
-                            vm.draft = moe.n4tsu.agyremote.ui.chat.quotedDraft(reply, vm.draft)
+                            vm.cite(reply)
                             composer.focusRequester.requestFocus()
                         },
                         onDistance = { distance.floatValue = it },

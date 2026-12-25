@@ -114,7 +114,7 @@ fun ChatTranscript(
     modifier: Modifier = Modifier,
     jumpBottom: Dp = contentPadding.calculateBottomPadding(),
     showJumpButton: Boolean = true,
-    onQuote: (String) -> Unit = { vm.draft = quotedDraft(it, vm.draft) },
+    onQuote: (String) -> Unit = { vm.cite(it) },
     onDistance: (Float) -> Unit = {},
 ) {
     val c = LocalAppColors.current

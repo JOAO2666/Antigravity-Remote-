@@ -1,5 +1,10 @@
 package moe.n4tsu.agyremote.ui.chat
 
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.sp
+import moe.n4tsu.agyremote.R
 import moe.n4tsu.agyremote.ui.components.LiquidSegmented
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -96,6 +101,9 @@ fun ZeroStateView(
     }
     val name = remember(vm.userDisplayName) { HomePrompts.formatShortDisplayName(vm.userDisplayName) }
     val prompt = remember(vm.homePromptIndex, isPt) { HomePrompts.resolve(vm.homePromptIndex, null, isPt) }
+    val greetingFont = remember {
+        FontFamily(Font(R.font.product_sans_regular), Font(R.font.product_sans_bold, FontWeight.Bold))
+    }
     val greetingBrush = remember(c.isDark, c.connectedGreen) {
         androidx.compose.ui.graphics.Brush.linearGradient(
             if (c.isDark) {
@@ -106,8 +114,8 @@ fun ZeroStateView(
         )
     }
     val bottomPad by animateDpAsState(if (keyboardUp) 10.dp else 22.dp, Motion.inputMorph(), label = "zeroBottom")
-    val headlineSize by animateFloatAsState(if (keyboardUp) 24f else 30f, Motion.inputMorph(), label = "headlineSize")
-    val headlineLineHeight by animateFloatAsState(if (keyboardUp) 30f else 36f, Motion.inputMorph(), label = "headlineLine")
+    val headlineSize by animateFloatAsState(if (keyboardUp) 25f else 32f, Motion.inputMorph(), label = "headlineSize")
+    val headlineLineHeight by animateFloatAsState(if (keyboardUp) 30f else 38f, Motion.inputMorph(), label = "headlineLine")
     AnimatedVisibility(
         draftEmpty, modifier,
         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 40 },
@@ -118,7 +126,7 @@ fun ZeroStateView(
             val compact = maxHeight.value < 155f * LocalDensity.current.fontScale
             val maxSp = maxHeight.value / LocalDensity.current.fontScale
             val titleSp = minOf(headlineSize, maxSp / 4.2f).coerceAtLeast(11f)
-            val nameSp = minOf(20f, titleSp * 0.89f)
+            val nameSp = minOf(22f, titleSp * 0.85f)
             Column(
                 Modifier.fillMaxWidth().graphicsLayer {
                     alpha = entered.value
@@ -131,9 +139,11 @@ fun ZeroStateView(
                     text = prompt.headline, textAlign = TextAlign.Center,
                     maxLines = if (keyboardUp || compact) 2 else 3,
                     overflow = TextOverflow.Ellipsis,
-                    style = AppType.sans(titleSp, FontWeight.SemiBold, c.onSurface.copy(alpha = 0.94f)).copy(
-                        lineHeight = androidx.compose.ui.unit.TextUnit(minOf(headlineLineHeight, titleSp * 1.2f), androidx.compose.ui.unit.TextUnitType.Sp),
-                        letterSpacing = androidx.compose.ui.unit.TextUnit(-0.4f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    style = AppType.sans(titleSp, FontWeight.Bold, c.onSurface).copy(
+                        fontFamily = greetingFont,
+                        lineBreak = LineBreak.Heading,
+                        lineHeight = minOf(headlineLineHeight, titleSp * 1.18f).sp,
+                        letterSpacing = (-0.022f * titleSp).sp,
                     ),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -141,7 +151,9 @@ fun ZeroStateView(
                         Modifier.size(if (compact) 14.dp else 18.dp), tint = c.connectedGreen)
                     Text(
                         text = name ?: prompt.greeting, textAlign = TextAlign.Center,
-                        style = AppType.sans(nameSp, FontWeight.Medium).copy(brush = greetingBrush),
+                        style = AppType.sans(nameSp, FontWeight.Bold).copy(
+                            fontFamily = greetingFont, brush = greetingBrush, letterSpacing = (-0.25).sp,
+                        ),
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )
                 }

@@ -1,5 +1,6 @@
 package moe.n4tsu.agyremote.ui.sheets
 
+import moe.n4tsu.agyremote.ui.workspace.LocalToolPages
 import com.androidworkspace.service.EngineType
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.Lock
@@ -129,24 +130,37 @@ import kotlin.math.roundToInt
 
 // MARK: - Model picker
 
-/** "Select model": the first models with a checkmark, an Effort row, and "More models". */
+/** Reuse a standalone picker inside the current settings sheet without dismissing its parent. */
 @Composable
-fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onDismiss: () -> Unit) {
+private fun DetailSheet(
+    onDismiss: () -> Unit,
+    back: (() -> Unit)?,
+    fitContent: Boolean = false,
+    large: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (back == null) AppSheet(onDismiss, large = large, fitContent = fitContent, content = content)
+    else Column(Modifier.fillMaxWidth(), content = content)
+}
+
+@Composable
+fun ModelPickerSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, back: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
     val context = LocalContext.current
     var page by remember { mutableStateOf("main") }
     LaunchedEffect(Unit) { vm.refreshModels(true) }
     val primary = vm.models.take(4).toMutableList().apply { vm.selectedModel?.let { if (it !in this) add(it) } }
     val more = vm.models.filterNot { it in primary }
-    AppSheet(onDismiss, fitContent = vm.isLocalSelected) {
-        val closeSheet = rememberCloseSheet(onDismiss)
+    DetailSheet(onDismiss, back, fitContent = vm.isLocalSelected) {
+        val closeSheet = back ?: rememberCloseSheet(onDismiss)
         val hideThen = LocalHideSheetThen.current
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
         SheetPages(page, { it == "main" }) { shown -> when (shown) {
             "main" -> {
                 SheetBar(
                     stringResource(R.string.select_model),
-                    onDone = onDismiss,
+                    onBack = back,
+                    onDone = if (back == null) onDismiss else null,
                 )
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     if (vm.models.isEmpty() && vm.modelsNeedsAuth && onSignIn != null) {
@@ -239,15 +253,16 @@ fun CheckRow(title: String, checked: Boolean, onClick: () -> Unit) {
 
 /** Context-window use of the open chat plus the plan limits. */
 @Composable
-fun UsageSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onDismiss: () -> Unit) {
+fun UsageSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, back: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
     val context = LocalContext.current
-    val closeSheet = rememberCloseSheet(onDismiss)
+    val closeSheet = back ?: rememberCloseSheet(onDismiss)
     LaunchedEffect(Unit) { vm.refreshLimits(true) }
-    AppSheet(onDismiss) {
+    DetailSheet(onDismiss, back) {
         SheetBar(
             stringResource(R.string.usage),
-            onDone = onDismiss,
+            onBack = back,
+            onDone = if (back == null) onDismiss else null,
             onRefresh = { vm.refreshLimits(true) },
             refreshing = vm.quotaLoading,
         )
@@ -290,7 +305,8 @@ fun UsageSheet(vm: WorkspaceViewModel, onSignIn: (() -> Unit)? = null, onDismiss
                         }
                     },
                 ), inset = 20.dp)
-                SectionFooter(stringResource(R.string.agy_reports_the_total_only_for_a_breakdown_by_sy))
+                if (!vm.isLocalSelected || !vm.appSettings.selectedEngine.value.isExternalCli)
+                    SectionFooter(stringResource(R.string.agy_reports_the_total_only_for_a_breakdown_by_sy))
             } else {
                 Group(listOf { Text(stringResource(R.string.open_a_chat_to_see_how_much_of_the_context_windo), style = AppType.sans(16f, color = c.onSurfaceVariant), modifier = Modifier.padding(20.dp)) })
             }
@@ -721,143 +737,137 @@ fun ComputerPickerSheet(
     vm: WorkspaceViewModel,
     onDismiss: () -> Unit,
     onScan: () -> Unit,
-    onOpenLocalSetup: (() -> Unit)? = null,
+    back: (() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
-    AppSheet(onDismiss) {
+    DetailSheet(onDismiss, back, large = true) {
         val closeSheet = rememberCloseSheet(onDismiss)
-        SheetBar(stringResource(R.string.connectors), onDone = onDismiss, onRefresh = { vm.refreshActiveConnector() })
-        Box {
-        val hideThenSetup = LocalHideSheetThen.current
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp).navigationBarsPadding()) {
-            SectionHeader(stringResource(R.string.local_section_title))
-            val selectedEngine by vm.appSettings.selectedEngine.collectAsState()
-            var choosingEngine by remember { mutableStateOf(false) }
-            val localReady = remember(selectedEngine) { vm.isLocalRuntimeReady }
-            val localEngine = selectedEngine.displayName
-            Group(buildList {
-                add {
-                    SheetRow(
-                        title = stringResource(R.string.local_device_name),
-                        icon = Icons.Outlined.Smartphone,
-                        value = if (localReady) localEngine else stringResource(R.string.local_setup_needed),
-                        titleColor = if (vm.isLocalSelected) c.primary else c.onSurface,
-                        chevron = true,
-                        onClick = { choosingEngine = !choosingEngine },
-                    )
-                }
-                if (onOpenLocalSetup != null) {
+        LocalToolPages(vm, onDismiss, { vm.requestLocalSignIn() }) { open ->
+            SheetBar(stringResource(R.string.connectors), onBack = back, onDone = if (back == null) onDismiss else null,
+                onRefresh = { vm.refreshActiveConnector() })
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp).navigationBarsPadding()) {
+                SectionHeader(stringResource(R.string.local_section_title))
+                val selectedEngine by vm.appSettings.selectedEngine.collectAsState()
+                var choosingEngine by remember { mutableStateOf(false) }
+                val localReady = remember(selectedEngine) { vm.isLocalRuntimeReady }
+                val localEngine = selectedEngine.displayName
+                Group(buildList {
+                    add {
+                        SheetRow(
+                            title = stringResource(R.string.local_device_name),
+                            icon = Icons.Outlined.Smartphone,
+                            value = if (localReady) localEngine else stringResource(R.string.local_setup_needed),
+                            titleColor = if (vm.isLocalSelected) c.primary else c.onSurface,
+                            chevron = true,
+                            onClick = { choosingEngine = !choosingEngine },
+                        )
+                    }
                     add {
                         SheetRow(
                             title = stringResource(R.string.local_setup),
                             icon = Icons.Outlined.Tune,
-                            value = if (localReady) com.androidworkspace.ui.i18n.t("Ready", "Pronto") else "",
+                            value = if (localReady) com.androidworkspace.ui.i18n.t("Ready", "Pronto") else null,
                             chevron = true,
-                            onClick = {
-                                val run = { onDismiss(); onOpenLocalSetup() }
-                                hideThenSetup?.invoke(run) ?: run()
-                            },
+                            onClick = { open("local_setup") },
                         )
                     }
+                })
+                androidx.compose.animation.AnimatedVisibility(visible = choosingEngine) {
+                    Column {
+                        SectionHeader(stringResource(R.string.tool_engines))
+                        Group(EngineType.entries.map { engine ->
+                            {
+                                val ready = remember(engine) { vm.localTransport.isEngineReady(engine) }
+                                val selected = selectedEngine == engine && vm.isLocalSelected
+                                SheetRow(
+                                    title = engine.displayName,
+                                    titleColor = if (selected) c.connectedGreen else c.onSurface,
+                                    value = if (!ready) stringResource(R.string.local_setup_needed) else null,
+                                    onClick = {
+                                        if (vm.selectLocalEngine(engine)) {
+                                            if (!ready) {
+                                                open("local_setup")
+                                            } else closeSheet()
+                                        }
+                                    },
+                                    trailing = {
+                                        if (selected) Icon(Icons.Filled.CheckCircle, null,
+                                            Modifier.padding(start = 6.dp).size(20.dp), tint = c.connectedGreen)
+                                    }
+                                )
+                            }
+                        })
+                    }
                 }
-            })
-            androidx.compose.animation.AnimatedVisibility(visible = choosingEngine) {
-                Column {
-                    SectionHeader(stringResource(R.string.tool_engines))
-                    Group(EngineType.entries.map { engine ->
+                val remotes = vm.devices.filterNot { it.isLocal }
+                if (remotes.isNotEmpty()) {
+                    SectionHeader(stringResource(R.string.connected_hosts))
+                    Group(remotes.map { d ->
                         {
-                            val ready = remember(engine) { vm.localTransport.isEngineReady(engine) }
-                            val selected = selectedEngine == engine && vm.isLocalSelected
-                            SheetRow(
-                                title = engine.displayName,
-                                titleColor = if (selected) c.connectedGreen else c.onSurface,
-                                value = if (!ready) stringResource(R.string.local_setup_needed) else null,
-                                onClick = {
-                                    if (vm.selectLocalEngine(engine)) {
-                                        if (!ready && onOpenLocalSetup != null) {
-                                            val run = { onDismiss(); onOpenLocalSetup() }
-                                            hideThenSetup?.invoke(run) ?: run()
-                                        } else closeSheet()
+                            val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
+                            var confirming by remember { mutableStateOf(false) }
+                            val scope = rememberCoroutineScope()
+                            LaunchedEffect(state.currentValue) {
+                                if (state.currentValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) confirming = true
+                            }
+                            if (confirming) {
+                                val cancel = { confirming = false; scope.launch { state.reset() }; Unit }
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = cancel,
+                                    title = { Text(stringResource(R.string.unpair_confirm_title, d.name)) },
+                                    text = { Text(stringResource(R.string.unpair_confirm_message)) },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton({ confirming = false; vm.forgetDevice(d.id) }) {
+                                            Text(stringResource(R.string.unpair), color = c.errorRed)
+                                        }
+                                    },
+                                    dismissButton = { androidx.compose.material3.TextButton(cancel) { Text(stringResource(R.string.cancel)) } },
+                                )
+                            }
+                            androidx.compose.material3.SwipeToDismissBox(
+                                state, enableDismissFromStartToEnd = false,
+                                backgroundContent = {
+                                    Box(Modifier.fillMaxSize().background(c.errorRed).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp), tint = Color.White)
+                                            Text(stringResource(R.string.unpair), style = AppType.sans(15f, FontWeight.SemiBold, Color.White))
+                                        }
                                     }
                                 },
-                                trailing = {
-                                    if (selected) Icon(Icons.Filled.CheckCircle, null,
-                                        Modifier.padding(start = 6.dp).size(20.dp), tint = c.connectedGreen)
-                                }
-                            )
+                            ) {
+                                Box(Modifier.background(SheetColors.card)) { HostRow(vm, d) { vm.selectDevice(d.id); closeSheet() } }
+                            }
                         }
                     })
                 }
-            }
-            val remotes = vm.devices.filterNot { it.isLocal }
-            if (remotes.isNotEmpty()) {
-                SectionHeader(stringResource(R.string.connected_hosts))
-                Group(remotes.map { d ->
+                SectionHeader(stringResource(R.string.pair_connector))
+                Group(listOf(
                     {
-                        val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
-                        var confirming by remember { mutableStateOf(false) }
-                        val scope = rememberCoroutineScope()
-                        LaunchedEffect(state.currentValue) {
-                            if (state.currentValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) confirming = true
+                        val hideThen = LocalHideSheetThen.current
+                        SheetRow(stringResource(R.string.scan_qr_code), Icons.Outlined.QrCodeScanner, titleColor = c.primary, onClick = { hideThen?.invoke(onScan) ?: onScan() })
+                    },
+                    {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                if (code.isEmpty()) Text("agy-rem://pair?…", style = AppType.mono(13.5f, color = c.onSurfaceMuted), maxLines = 1)
+                                BasicTextField(code, { code = it }, singleLine = true, textStyle = AppType.mono(13.5f, color = c.onSurface), cursorBrush = SolidColor(c.primary),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = {
+                                        val v = code.trim()
+                                        if (v.isNotEmpty()) { code = ""; scope.launchPair(vm, v, onDismiss) }
+                                    }))
+                            }
+                            Text(stringResource(if (code.isEmpty()) R.string.paste else R.string.pair), style = AppType.sans(13f, FontWeight.SemiBold, c.primary), modifier = Modifier.padding(start = 10.dp).plainClickable {
+                                if (code.isEmpty()) code = context.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                else { val v = code.trim(); code = ""; scope.launchPair(vm, v, onDismiss) }
+                            })
                         }
-                        if (confirming) {
-                            val cancel = { confirming = false; scope.launch { state.reset() }; Unit }
-                            androidx.compose.material3.AlertDialog(
-                                onDismissRequest = cancel,
-                                title = { Text(stringResource(R.string.unpair_confirm_title, d.name)) },
-                                text = { Text(stringResource(R.string.unpair_confirm_message)) },
-                                confirmButton = {
-                                    androidx.compose.material3.TextButton({ confirming = false; vm.forgetDevice(d.id) }) {
-                                        Text(stringResource(R.string.unpair), color = c.errorRed)
-                                    }
-                                },
-                                dismissButton = { androidx.compose.material3.TextButton(cancel) { Text(stringResource(R.string.cancel)) } },
-                            )
-                        }
-                        androidx.compose.material3.SwipeToDismissBox(
-                            state, enableDismissFromStartToEnd = false,
-                            backgroundContent = {
-                                Box(Modifier.fillMaxSize().background(c.errorRed).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp), tint = Color.White)
-                                        Text(stringResource(R.string.unpair), style = AppType.sans(15f, FontWeight.SemiBold, Color.White))
-                                    }
-                                }
-                            },
-                        ) {
-                            Box(Modifier.background(SheetColors.card)) { HostRow(vm, d) { vm.selectDevice(d.id); closeSheet() } }
-                        }
-                    }
-                })
+                    },
+                ))
             }
-            SectionHeader(stringResource(R.string.pair_connector))
-            Group(listOf(
-                {
-                    val hideThen = LocalHideSheetThen.current
-                    SheetRow(stringResource(R.string.scan_qr_code), Icons.Outlined.QrCodeScanner, titleColor = c.primary, onClick = { hideThen?.invoke(onScan) ?: onScan() })
-                },
-                {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            if (code.isEmpty()) Text("agy-rem://pair?…", style = AppType.mono(13.5f, color = c.onSurfaceMuted), maxLines = 1)
-                            BasicTextField(code, { code = it }, singleLine = true, textStyle = AppType.mono(13.5f, color = c.onSurface), cursorBrush = SolidColor(c.primary),
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Go),
-                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = {
-                                    val v = code.trim()
-                                    if (v.isNotEmpty()) { code = ""; scope.launchPair(vm, v, onDismiss) }
-                                }))
-                        }
-                        Text(stringResource(if (code.isEmpty()) R.string.paste else R.string.pair), style = AppType.sans(13f, FontWeight.SemiBold, c.primary), modifier = Modifier.padding(start = 10.dp).plainClickable {
-                            if (code.isEmpty()) code = context.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            else { val v = code.trim(); code = ""; scope.launchPair(vm, v, onDismiss) }
-                        })
-                    }
-                },
-            ))
-        }
         }
     }
 }
@@ -985,26 +995,28 @@ fun RelayConsentDialog(name: String, onAllow: () -> Unit, onDismiss: () -> Unit)
 
 // MARK: - Notifications explainer
 
-/** Icon, large title, intro, the 4-node route, four points, the accent button and "Not Now" (iOS NotificationExplainerView). */
+/** The Activity owns the runtime permission for both setup and settings. */
 @Composable
-fun NotificationsExplainerSheet(onDismiss: () -> Unit, onConfirm: (() -> Unit)? = null, alreadyOn: Boolean = false, onAllowed: () -> Unit = {}) {
+fun NotificationsExplainerSheet(onDismiss: () -> Unit, remotePush: Boolean, onConfirm: () -> Unit, alreadyOn: Boolean) {
     val c = LocalAppColors.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) onAllowed() else onDismiss() }
-    // With [onConfirm] the view model owns the permission request; otherwise ask here.
     AppSheet(onDismiss, large = true) {
         val close = rememberCloseSheet(onDismiss)
-        val onAllow = { if (alreadyOn) close() else if (onConfirm != null) onConfirm() else permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+        val onAllow = if (alreadyOn) close else onConfirm
         Column(Modifier.widthIn(max = 520.dp).align(Alignment.CenterHorizontally).padding(horizontal = 28.dp).padding(bottom = 12.dp).navigationBarsPadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
                 Icon(Icons.Outlined.NotificationsActive, null, Modifier.padding(top = 44.dp, bottom = 18.dp).size(34.dp), tint = c.onSurface)
                 Text(stringResource(R.string.notifications), style = AppType.sans(32f, FontWeight.Bold, c.onSurface).copy(letterSpacing = (-0.6).sp), modifier = Modifier.padding(bottom = 8.dp))
                 Text(stringResource(R.string.find_out_when_the_agent_finishes_fails_or_needs), style = AppType.sans(16f, color = c.onSurfaceVariant), modifier = Modifier.padding(bottom = 30.dp))
-                FlowDiagram()
-                Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                    Point(Icons.Outlined.Lock, R.string.only_this_phone_can_read_them, R.string.your_computer_locks_each_notification_with_a_key)
-                    Point(Icons.Outlined.VisibilityOff, R.string.what_the_relay_sees, R.string.this_phone_s_push_address_an_id_for_your_compute)
-                    Point(Icons.Outlined.PowerSettingsNew, R.string.off_means_no_contact, R.string.until_you_turn_notifications_on_your_computer_ne)
-                    Point(Icons.Outlined.Code, R.string.open_source, R.string.the_relay_s_code_is_public_agpl_3_0_and_you_can)
+                if (!remotePush) {
+                    Text(stringResource(R.string.local_alerts), style = AppType.body.copy(color = c.onSurfaceVariant))
+                } else {
+                    FlowDiagram()
+                    Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                        Point(Icons.Outlined.Lock, R.string.only_this_phone_can_read_them, R.string.your_computer_locks_each_notification_with_a_key)
+                        Point(Icons.Outlined.VisibilityOff, R.string.what_the_relay_sees, R.string.this_phone_s_push_address_an_id_for_your_compute)
+                        Point(Icons.Outlined.PowerSettingsNew, R.string.off_means_no_contact, R.string.until_you_turn_notifications_on_your_computer_ne)
+                        Point(Icons.Outlined.Code, R.string.open_source, R.string.the_relay_s_code_is_public_agpl_3_0_and_you_can)
+                    }
                 }
             }
             moe.n4tsu.agyremote.ui.components.liquid.LiquidButton(onAllow, moe.n4tsu.agyremote.ui.components.rememberGlassBackdrop(), Modifier.fillMaxWidth(), surfaceColor = c.accentFill, height = 54.dp) {

@@ -1,5 +1,6 @@
 package moe.n4tsu.agyremote.ui.workspace
 
+import androidx.compose.material.icons.outlined.Close
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -298,6 +299,22 @@ fun Composer(
                 .animateContentSize(Motion.inputMorph()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            vm.quote?.let { quote ->
+                Row(
+                    Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                        .fillMaxWidth().background(c.surfaceContainerHigh.copy(alpha = .82f), RoundedCornerShape(18.dp))
+                        .padding(start = 12.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(3.dp, 34.dp).background(c.connectedGreen, RoundedCornerShape(2.dp)))
+                    Text(remember(quote) { quote.take(500).replace(Regex("\\s+"), " ") },
+                        Modifier.weight(1f), style = AppType.sans(13.5f, color = c.onSurface),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.material3.IconButton(onClick = { vm.cite(null) }) {
+                        Icon(Icons.Outlined.Close, stringResource(R.string.remove_quote), Modifier.size(19.dp), tint = c.onSurfaceVariant)
+                    }
+                }
+            }
             if (state.attachments.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
@@ -307,7 +324,7 @@ fun Composer(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = if (state.attachments.isEmpty()) 9.dp else 2.dp, bottom = 9.dp),
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = if (state.attachments.isEmpty() && vm.quote == null) 9.dp else 2.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(

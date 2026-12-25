@@ -3,7 +3,7 @@
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
 ![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.8%20%C2%B7%2013-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.3.9%20%C2%B7%2014-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
@@ -16,11 +16,20 @@
 
 O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
 
-## O que mudou no Android 1.3.8
+## O que mudou no Android 1.3.9
+
+- Em **Ajustes → Notificações**, permita que o Android avise quando o agente terminar, falhar ou precisar da sua resposta. Sem Firebase, os avisos funcionam enquanto o AGY acompanha o turno, inclusive em segundo plano enquanto o processo continua ativo. Com o app encerrado, o envio remoto exige [Firebase e relay](docs/push-android.md).
+- Em **Ajustes → Modelo → Esforço**, o Codex oferece os níveis disponíveis no modelo escolhido. A preferência continua nas próximas mensagens, inclusive ao retomar uma conversa. O OpenCode mantém a própria seleção.
+- Para ver o saldo em **Uso**, entre no Codex pelo ChatGPT. O app consulta as janelas que a conta informa e destaca o menor saldo restante. Chaves de API usam cobrança separada. O consumo de tokens da conversa e os limites do plano são métricas distintas.
+- O chat usa o MathJax incluído no APK para exibir fórmulas em parágrafos, listas, citações e tabelas. Use `\(x^2\)` no texto e `\[\frac{1}{2}\]` para um bloco. Deslize sobre uma fórmula longa para ler o restante e toque no ícone de cópia para obter o LaTeX.
+- **Citar** exibe uma prévia de até duas linhas acima do rascunho. O **×** remove a citação. Ao enviar, o agente recebe o trecho completo junto com a pergunta.
+- **Voltar** retorna à página anterior em Ambiente Local, Conectores e no seletor de modelos. A tela inicial tem novas curvas de luz e tipografia. **Ajustes → Sobre → Versão** apresenta a história do AGY e os projetos que o inspiraram.
+
+## Recursos do app
 
 - **Troca de motor.** Em **Conectores → Este Dispositivo (Local)**, escolha Antigravity, OpenCode ou Codex. O AGY mostra o catálogo salvo e o atualiza em segundo plano. Conclua a configuração se o motor ainda não estiver instalado.
 - **Câmera e fotos.** O app solicita permissão e abre a câmera com um destino privado. Redimensiona a foto para até 1.600 pixels no lado maior e remove os metadados EXIF. OpenCode e Codex recebem o anexo pela opção nativa da CLI. No Antigravity local, o app solicita a leitura da cópia temporária com a ferramenta `view_file`. A análise depende dos recursos do motor e do modelo.
-- **Modos e citação.** Toque ou deslize entre os cinco modos. A escolha entra em vigor ao soltar o dedo. **Citar** leva a resposta ao campo de mensagem e preserva o rascunho. A conversa completa continua disponível para exportação em Markdown.
+- **Modos de execução.** Toque ou deslize entre os cinco modos. A escolha entra em vigor ao soltar o dedo. A conversa completa continua disponível para exportação em Markdown.
 - **Cotas.** O indicador usa o menor saldo entre as janelas da família selecionada. Por exemplo, se o Sonnet tiver 38% no limite semanal e 94% em cinco horas, o topo mostrará 38%, mesmo com o Gemini em 0%.
 - **Interface.** A frase inicial e o nome ficam em linhas separadas. O histórico sem projeto se chama **Chat principal** e a conexão local mostra **Ao vivo**. Ecossistema usa a navegação lateral de Ajustes. A configuração local e a Voz ao Vivo usam o ícone do AGY.
 - **Gmail.** O login aceita um cliente OAuth próprio. Veja [como configurar as permissões](#gmail-e-erro-403-restricted_client).
@@ -41,7 +50,11 @@ O modo local dispensa um computador ligado. Downloads, login e chamadas a modelo
 
 <img src="docs/screenshots/10-conectores.png" width="250" alt="Conectores com o seletor local de Antigravity, OpenCode e Codex" />
 
-As dez imagens mostram os componentes Compose do app em português do Brasil, com tema escuro Liquid Glass, a 360 × 800 dp. Os [testes de interface](mobile/android/README.md#capturas-de-tela) renderizam as janelas com Robolectric e gráficos nativos do Android 15. Os nomes, o catálogo e as conversas são dados de demonstração. Os PNGs completos têm 1080 × 2400 pixels.
+| Citação no chat | Esforço do Codex | Sobre o AGY |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/12-citacao.png" width="250" alt="Citação removível sobre o rascunho" /> | <img src="docs/screenshots/13-esforco-codex.png" width="250" alt="Níveis de esforço do Codex no modelo selecionado" /> | <img src="docs/screenshots/11-sobre.png" width="250" alt="Motivação do AGY e links para os projetos" /> |
+
+As treze imagens mostram os componentes Compose do app em português do Brasil, com tema escuro Liquid Glass, a 360 × 800 dp. Os [testes de interface](mobile/android/README.md#capturas-de-tela) renderizam as janelas com Robolectric e gráficos nativos do Android 15. Os nomes, o catálogo e as conversas são dados de demonstração. Os PNGs completos têm 1080 × 2400 pixels.
 
 ## Motores e histórico local
 
@@ -175,6 +188,6 @@ open mobile/ios/AntigravityRemote.xcodeproj
 
 ## Créditos
 
-O AGY foi inspirado no Android Workspace e no Antigravity AGY Remote. As referências para os gestos e as transições são o [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt) e o [Jetsnack](https://github.com/android/compose-samples/blob/main/Jetsnack/app/src/main/java/com/example/jetsnack/ui/home/Home.kt), ambos de código aberto.
+O AGY foi inspirado no [Android Workspace](https://github.com/theandroidlord/Android-Workspace) e no [Antigravity AGY Remote](https://github.com/NarYuki/agy-remote). As referências para os gestos e as transições são o [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt) e o [Jetsnack](https://github.com/android/compose-samples/blob/main/Jetsnack/app/src/main/java/com/example/jetsnack/ui/home/Home.kt), ambos de código aberto.
 
 O código do AGY é distribuído sob a [AGPL-3.0](LICENSE). Os componentes de terceiros mantêm as respectivas licenças.

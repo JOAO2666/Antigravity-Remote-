@@ -1,5 +1,7 @@
 package moe.n4tsu.agyremote.ui.sheets
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.togetherWith
@@ -131,10 +133,10 @@ fun rememberCloseSheet(fallback: () -> Unit): () -> Unit = LocalCloseSheet.curre
  * [isRoot] tells which page is the root (going to it is a pop).
  */
 @Composable
-fun <T> SheetPages(page: T, isRoot: (T) -> Boolean, content: @Composable ColumnScope.(T) -> Unit) {
+fun <T> SheetPages(page: T, isRoot: (T) -> Boolean, pop: (T, T) -> Boolean = { _, to -> isRoot(to) }, content: @Composable ColumnScope.(T) -> Unit) {
     androidx.compose.animation.AnimatedContent(
         page,
-        transitionSpec = { pageMotion(isRoot(targetState)) },
+        transitionSpec = { pageMotion(pop(initialState, targetState)) },
         label = "sheetPage",
     ) { p -> Column(Modifier.fillMaxWidth().background(SheetColors.background)) { content(p) } }
 }
@@ -225,7 +227,11 @@ fun SectionFooter(text: String) {
 @Composable
 fun Group(rows: List<@Composable () -> Unit>, inset: Dp = 60.dp) {
     val c = LocalAppColors.current
-    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SheetColors.card)) {
+    val shape = RoundedCornerShape(24.dp)
+    val glint = if (c.isDark) Color.White.copy(alpha = 0.115f) else c.connectedGreen.copy(alpha = 0.16f)
+    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(shape).background(SheetColors.card)
+        .background(Brush.linearGradient(listOf(glint.copy(alpha = 0.035f), Color.Transparent)))
+        .border(0.75.dp, Brush.linearGradient(listOf(glint, Color.Transparent, glint)), shape)) {
         rows.forEachIndexed { i, row ->
             row()
             if (i < rows.lastIndex) HorizontalDivider(Modifier.padding(start = inset, end = 20.dp), color = c.outlineVariant, thickness = 0.5.dp)

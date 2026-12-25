@@ -354,35 +354,12 @@ private fun MdBlockView(kind: MdKind) {
     val c = LocalAppColors.current
     val prose = TextStyle(fontSize = 16.5.sp, lineHeight = 24.sp, color = c.onSurface)
     when (kind) {
-        is MdKind.Paragraph -> {
-            if (kind.text.contains("$$") || kind.text.contains("\\[") || kind.text.contains("\\begin{")) {
-                val mathParts = remember(kind.text) { com.androidworkspace.ui.chat.splitTextIntoMathBlocks(kind.text) }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (part in mathParts) {
-                        when (part) {
-                            is com.androidworkspace.ui.chat.ParsedMathBlock.Text -> {
-                                if (part.text.isNotBlank()) {
-                                    Text(remember(part.text, c) { inlineMarkdown(part.text, c) }, style = prose)
-                                }
-                            }
-                            is com.androidworkspace.ui.chat.ParsedMathBlock.DisplayMath -> {
-                                com.androidworkspace.ui.chat.KaTeXDisplayBlockCard(
-                                    latex = part.latex,
-                                    isStreaming = false,
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                Text(remember(kind, c) { inlineMarkdown(kind.text, c) }, style = prose)
-            }
-        }
+        is MdKind.Paragraph -> MathProse(kind.text, prose)
         is MdKind.Heading -> {
             val size = when { kind.level <= 1 -> 20f; kind.level == 2 -> 17.5f; else -> 16f }
-            Text(
-                remember(kind, c) { inlineMarkdown(kind.text, c) },
-                Modifier.padding(top = if (kind.level <= 1) 8.dp else 4.dp),
+            MathProse(
+                kind.text,
+                modifier = Modifier.padding(top = if (kind.level <= 1) 8.dp else 4.dp),
                 style = TextStyle(
                     fontSize = size.sp, lineHeight = (size + 7).sp, fontWeight = FontWeight.SemiBold,
                     color = if (kind.level > 3) c.onSurfaceVariant else c.onSurface,
@@ -391,23 +368,22 @@ private fun MdBlockView(kind: MdKind) {
         }
         is MdKind.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (item in kind.items) {
-                val body = remember(item, c) { inlineMarkdown(item.text, c) }
                 if (item.number != null) {
                     Row(Modifier.padding(start = (item.indent * 18).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${item.number}.", Modifier.widthIn(min = 18.dp), style = prose.copy(color = c.onSurfaceMuted, textAlign = TextAlign.End, fontFeatureSettings = "tnum"))
-                        Text(body, style = prose)
+                        MathProse(item.text, prose)
                     }
                 } else {
                     Row(Modifier.padding(start = (4 + item.indent * 18).dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("•", style = prose.copy(color = c.onSurfaceMuted))
-                        Text(body, style = prose)
+                        MathProse(item.text, prose)
                     }
                 }
             }
         }
         is MdKind.Quote -> Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.width(2.dp).fillMaxHeight().background(c.outlineVariant, RoundedCornerShape(1.dp)))
-            Text(remember(kind, c) { inlineMarkdown(kind.text, c) }, style = prose.copy(color = c.onSurfaceVariant))
+            MathProse(kind.text, prose.copy(color = c.onSurfaceVariant))
         }
         is MdKind.Code -> CodeBlock(kind.lang, kind.code)
         is MdKind.Table -> MarkdownTable(kind.header, kind.rows)
@@ -428,9 +404,9 @@ fun MarkdownTable(header: List<String>, rows: List<List<String>>) {
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 for (col in 0 until cols) {
                     Column(Modifier.widthIn(max = 280.dp).width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(inlineMarkdown(cell(header, col), c), style = cellStyle.copy(fontWeight = FontWeight.SemiBold))
+                        MathProse(cell(header, col), style = cellStyle.copy(fontWeight = FontWeight.SemiBold))
                         Box(Modifier.fillMaxWidth().height(1.dp).background(c.outlineVariant.copy(alpha = 0.6f)))
-                        for (r in rows) Text(inlineMarkdown(cell(r, col), c), style = cellStyle)
+                        for (r in rows) MathProse(cell(r, col), style = cellStyle)
                     }
                 }
             }

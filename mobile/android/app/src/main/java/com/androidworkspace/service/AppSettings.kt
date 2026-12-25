@@ -157,6 +157,15 @@ class AppSettings(private val context: Context) {
     )
     val openCodeEffort: StateFlow<String> = _openCodeEffort.asStateFlow()
 
+    private val _codexEffort = MutableStateFlow(normalizeCodexEffort(prefs.getString(KEY_CODEX_EFFORT, "default")))
+    val codexEffort: StateFlow<String> = _codexEffort.asStateFlow()
+
+    fun setCodexEffort(value: String) {
+        val normalized = normalizeCodexEffort(value)
+        prefs.edit().putString(KEY_CODEX_EFFORT, normalized).apply()
+        _codexEffort.value = normalized
+    }
+
     private val _codexModel = MutableStateFlow(
         prefs.getString(KEY_CODEX_MODEL, "")?.trim().orEmpty()
     )
@@ -471,6 +480,7 @@ class AppSettings(private val context: Context) {
 
     fun effortForEngine(engine: EngineType): String = when (engine) {
         EngineType.OPENCODE -> _openCodeEffort.value
+        EngineType.CODEX -> _codexEffort.value
         else -> _reasoningEffort.value
     }
 
@@ -504,6 +514,11 @@ class AppSettings(private val context: Context) {
         private const val KEY_CODE_PREVIEW_WORD_WRAP = "pref_code_preview_word_wrap"
         private const val KEY_SELECTED_ENGINE = "selected_engine"
         private const val KEY_OPENCODE_MODEL = "opencode_model"
+        private const val KEY_CODEX_EFFORT = "codex_effort"
+        val CODEX_EFFORTS = listOf("none", "minimal", "low", "medium", "high", "xhigh")
+        fun normalizeCodexEffort(value: String?) =
+            value?.trim()?.lowercase()?.takeIf { it in CODEX_EFFORTS } ?: "default"
+
         private const val KEY_OPENCODE_EFFORT = "opencode_effort"
         private const val KEY_CODEX_MODEL = "codex_model"
         private const val KEY_APP_LANGUAGE = "pref_app_language"

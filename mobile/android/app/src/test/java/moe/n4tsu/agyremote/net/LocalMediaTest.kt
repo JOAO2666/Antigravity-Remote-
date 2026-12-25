@@ -86,7 +86,7 @@ class LocalMediaTest {
         val file = tmp.newFile("models_cache.json")
         file.writeText("""{"models":[{"slug":"gpt-test","display_name":"Test"},{"slug":"gpt-test"},
             {"slug":"hidden","visibility":"hide"},{"slug":"--bad"}]}""")
-        assertEquals(listOf("gpt-test" to "Test"), readCodexCatalog(file))
+        assertEquals(listOf(CodexChoice("gpt-test", "Test", emptyList())), readCodexCatalog(file))
         file.writeText("{")
         assertTrue(readCodexCatalog(file).isEmpty())
     }

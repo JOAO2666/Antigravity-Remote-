@@ -1,5 +1,7 @@
 package moe.n4tsu.agyremote.ui.effects
 
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.RuntimeShader
@@ -422,6 +424,7 @@ fun AmbientBackdrop(
     }
 
     val dark = colors.isDark
+    val ribbons = remember(dark) { AuroraRibbons(dark) }
     val shader = if (hasAgsl) remember { runCatching { RuntimeShader(AURORA_SRC) }.getOrNull() } else null
     if (hasAgsl && shader != null) {
         val brush = remember(shader) { ShaderBrush(shader) }
@@ -430,12 +433,47 @@ fun AmbientBackdrop(
             flow.heightPx = size.height
             shader.setAurora(size, flow, dark)
             drawRect(brush)
+            with(ribbons) { drawLight(flow) }
         }
     } else {
         Canvas(modifier.fillMaxSize()) {
             frame
             flow.heightPx = size.height
             drawFallbackCurtains(flow, colors.ramp, dark, colors.surface)
+            with(ribbons) { drawLight(flow) }
+        }
+    }
+}
+
+/** Shared with the Android 12 fallback. Reuse the backdrop clock and path on every draw. */
+private class AuroraRibbons(dark: Boolean) {
+    private val path = Path()
+    private val ink = Brush.horizontalGradient(
+        listOf(Color.Transparent, if (dark) Color(0xFF6EE7A0) else Color(0xFF15803D),
+            if (dark) Color(0xFF92FFE2) else Color(0xFF0F766E), Color.Transparent)
+    )
+    private val strength = if (dark) 0.88f else 0.44f
+    private val widths = floatArrayOf(0.125f, 0.076f, 0.043f, 0.021f, 0.008f, 0.003f)
+    private val light = floatArrayOf(0.018f, 0.027f, 0.04f, 0.076f, 0.15f, 0.44f)
+
+    fun DrawScope.drawLight(f: BackdropFlow) {
+        val w = size.width
+        val h = size.height
+        val span = min(w, h * 0.65f)
+        val base = h * (0.79f - f.lift.v01 * 0.73f - f.swell.v01 * 0.04f)
+        val intensity = strength * (0.54f + 0.46f * f.presence.v01)
+        repeat(2) { index ->
+            val shift = sin(f.clock * 0.58f + index * 2.3f)
+            val rise = span * (0.20f + 0.10f * shift + f.stir * 0.07f)
+            val y = base + index * span * 0.048f
+            path.rewind()
+            path.moveTo(0f, y + 0.05f * span)
+            path.cubicTo(w * (0.24f + 0.1f * shift), y - rise,
+                w * 0.74f, y + rise, w, y - 0.06f * span)
+            for (i in widths.indices) {
+                drawPath(path, ink, alpha = light[i] * intensity * (if (index == 0) 1f else 0.46f),
+                    style = Stroke(width = span * widths[i]))
+            }
         }
     }
 }

@@ -239,7 +239,14 @@ class GlassScreensTest {
         compose.runOnIdle { vm.draft = "Meu rascunho" }
         compose.onNodeWithContentDescription("Citar").performClick()
         compose.runOnIdle {
-            assertEquals("> Vamos começar.\n\nMeu rascunho", vm.draft)
+            assertEquals("Meu rascunho", vm.draft)
+            assertEquals("Vamos começar.", vm.quote)
+        }
+        capture("12-citacao")
+        compose.onNodeWithContentDescription("Remover citação").performClick()
+        compose.runOnIdle {
+            assertNull(vm.quote)
+            assertEquals("Meu rascunho", vm.draft)
             vm.draft = ""
         }
         compose.runOnIdle { vm.showSidebar() }
@@ -282,7 +289,7 @@ class GlassScreensTest {
     }
 
     @Test fun settingsAndEcosystem() {
-        start { SettingsSheet(vm, {}, {}, {}, {}, onOpenTool = {}, onUsage = {}) }
+        start { SettingsSheet(vm, {}, {}, onOpenTool = {}) }
         compose.onNodeWithText("Ajustes").assertIsDisplayed()
         capture("07-ajustes")
         compose.onNodeWithText("Ecossistema").performClick()
@@ -294,6 +301,86 @@ class GlassScreensTest {
         compose.onNodeWithText("Ecossistema").assertIsDisplayed()
         compose.onNodeWithContentDescription("Voltar").performClick()
         compose.onNodeWithText("Ajustes").assertIsDisplayed()
+    }
+
+    @Test fun nestedSettingsKeepTheirParentAndUseNativeNotifications() {
+        start(EngineType.CODEX) { SettingsSheet(vm, {}, {}, onOpenTool = {}) }
+        fun tap(name: String) = compose.onNodeWithText(name).performScrollTo().performClick()
+        fun back() = compose.onNodeWithContentDescription("Voltar").performClick()
+        tap("Modelo")
+        compose.onNodeWithText("Selecionar modelo").assertIsDisplayed()
+        tap("Esforço")
+        compose.onNodeWithText("Médio").assertIsDisplayed()
+        capture("13-esforco-codex")
+        compose.onNodeWithText("Médio").performClick()
+        assertEquals("medium", vm.appSettings.codexEffort.value)
+        back()
+        compose.onNodeWithText("Selecionar modelo").assertIsDisplayed()
+        back()
+        tap("Ambiente Local")
+        tap("Diagnósticos")
+        compose.onNodeWithText("Diagnósticos").assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Ambiente Local").assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Ajustes").assertIsDisplayed()
+        compose.onNodeWithText("Ecossistema").performTouchInput { swipeUp() }
+        tap("Versão")
+        compose.onNodeWithText("Como nasceu o AGY").assertIsDisplayed()
+        capture("11-sobre")
+        compose.onNodeWithText("Android Workspace").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Antigravity AGY Remote").performScrollTo().assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Ajustes").assertIsDisplayed()
+    }
+
+    @Test fun formulaInAListKeepsItsCopyActionAndWorksInTables() {
+        start(withWorkspace = false) {
+            moe.n4tsu.agyremote.ui.chat.MarkdownView("""
+                ## Centro de massa
+                - y_cm = (m·1,25 + 0,5m·0,400) / 1,5m = 0,967 m
+
+                | Pedra | Posição |
+                | --- | --- |
+                | 1 | \(y_1 = 1{,}25\) |
+
+                > Use \(g=10\) para a gravidade.
+            """.trimIndent())
+        }
+        compose.onNodeWithText("Centro de massa").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Copiar LaTeX").assertIsDisplayed()
+        compose.onNodeWithText("Posição").assertIsDisplayed()
+    }
+
+    @Test fun localNotificationCanBeEnabledAndPostedWithoutFirebase() {
+        start(withWorkspace = false)
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val alerts = moe.n4tsu.agyremote.push.Notifications
+        alerts.createChannels(app)
+        compose.runOnIdle {
+            vm.requestNotifications(true)
+            assertTrue(vm.showNotificationExplainer)
+            vm.confirmNotificationsTapped()
+            assertTrue(vm.notificationPermissionRequest)
+            vm.confirmNotifications(true)
+            assertTrue(vm.notificationsEnabled)
+        }
+        val alert = moe.n4tsu.agyremote.push.PushMessage("turn_complete", "test-id", null,
+            "AGY", "Resposta pronta", "local")
+        alerts.post(app, alert, "local")
+        val posted = nm.activeNotifications.single { it.tag == "test-id" }
+        assertEquals(alerts.CHANNEL_FINISHED, posted.notification.channelId)
+        assertNotNull(posted.notification.contentIntent)
+        alerts.cancel(app, "test-id")
+        assertTrue(nm.activeNotifications.none { it.tag == "test-id" })
+    }
+
+    @Test fun connectorsSetupClosesBackToConnectors() {
+        start { moe.n4tsu.agyremote.ui.sheets.ComputerPickerSheet(vm, {}, {}) }
+        compose.onNodeWithText("Configurar Ambiente Local").performClick()
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        compose.onNodeWithText("Conectores").assertIsDisplayed()
     }
 
     @Test fun pluginsMarketplace() {
@@ -343,8 +430,11 @@ class GlassScreensTest {
         compose.runOnIdle {
             assertEquals(EngineType.CODEX, vm.appSettings.selectedEngine.value)
             assertTrue(vm.models.any { it.id == "gpt-5-codex" })
-            assertTrue(vm.availableEfforts.isEmpty())
+            assertTrue(vm.availableEfforts.any { it.id == "high" })
+            vm.selectEffort("low")
+            assertEquals("low", vm.appSettings.codexEffort.value)
             vm.selectLocalEngine(EngineType.AGY)
+            assertTrue(vm.availableEfforts.isEmpty())
             assertFalse(vm.models.any { it.id.startsWith("opencode/") })
             vm.selectLocalEngine(EngineType.OPENCODE)
             assertEquals("opencode/big-pickle", vm.selectedModelId)

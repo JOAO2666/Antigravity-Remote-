@@ -142,7 +142,9 @@ internal fun buildMathJaxRendererHtml(): String {
 <script>
   window.MathJax = {
     tex: {
-      processEscapes: true
+      processEscapes: true,
+      maxMacros: 1000,
+      maxBuffer: 8192
     },
     svg: {
       fontCache: 'none',
@@ -190,6 +192,10 @@ internal fun buildMathJaxRendererHtml(): String {
         return;
       }
 
+      if (svg.querySelector('[data-mjx-error]')) {
+        safeReportError(reqId, 'invalid_tex');
+        return;
+      }
       var vbAttr = svg.getAttribute('viewBox') || '';
       var parts = vbAttr.trim().split(/[\s,]+/);
       var vbW = parts.length === 4 ? parseFloat(parts[2]) : 0;
@@ -563,7 +569,9 @@ private fun configureMathJaxHostWebView(webView: WebView) {
     webView.overScrollMode = WebView.OVER_SCROLL_NEVER
     val s: WebSettings = webView.settings
     s.javaScriptEnabled = true
-    s.allowFileAccess = true
+    // android_asset is available without arbitrary file access.
+    s.allowFileAccess = false
+    s.blockNetworkLoads = true
     s.allowContentAccess = false
     s.allowFileAccessFromFileURLs = false
     s.allowUniversalAccessFromFileURLs = false
@@ -671,7 +679,8 @@ private fun HorizontalMathScrollIndicator(
 fun KaTeXDisplayBlockCard(
     latex: String,
     isStreaming: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -688,7 +697,7 @@ fun KaTeXDisplayBlockCard(
     }
 
     val textColorHex = MaterialTheme.colorScheme.onSurface.toCssHex()
-    val fontSizePx = 16
+    val fontSizePx = (16 * density.fontScale).roundToInt().coerceIn(12, 40)
     val cacheKey = remember(latex, textColorHex, fontSizePx, density.density) {
         MathJaxBitmapEngine.cacheKey(
             latex = latex,
@@ -730,60 +739,32 @@ fun KaTeXDisplayBlockCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         tonalElevation = 1.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(start = 12.dp, end = 4.dp, top = 0.dp, bottom = 0.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = t("MATH", "FÓRMULA"),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!isStreaming && hScrollState.maxValue > 0) {
-                        Text(
-                            text = t("← swipe →", "← deslize →"),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+        val copyButton: @Composable () -> Unit = {
+            IconButton(
+                onClick = {
+                    runCatching {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("LaTeX", latex))
+                    }.onSuccess {
+                        isCopied = true
+                        Toast.makeText(
+                            context,
+                            AppLocalization.tr(context, "Copied LaTeX formula!", "Fórmula LaTeX copiada!"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
-                }
-                IconButton(
-                    onClick = {
-                        runCatching {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("LaTeX", latex))
-                        }.onSuccess {
-                            isCopied = true
-                            Toast.makeText(
-                                context,
-                                AppLocalization.tr(context, "Copied LaTeX formula!", "Fórmula LaTeX copiada!"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                        contentDescription = t("Copy LaTeX", "Copiar LaTeX"),
-                        tint = if (isCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                    contentDescription = t("Copy LaTeX", "Copiar LaTeX"),
+                    tint = if (isCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
-
+        }
+        val expression: @Composable () -> Unit = {
             val currentBitmap = rendered
             if (isStreaming || currentBitmap == null) {
                 Box(
@@ -838,6 +819,46 @@ fun KaTeXDisplayBlockCard(
                 }
             }
         }
+        if (compact) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { expression() }
+                copyButton()
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(start = 12.dp, end = 4.dp, top = 0.dp, bottom = 0.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = t("MATH", "FÓRMULA"),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!isStreaming && hScrollState.maxValue > 0) {
+                            Text(
+                                text = t("← swipe →", "← deslize →"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    copyButton()
+                }
+                expression()
+            }
+        }
     }
 }
 
@@ -858,12 +879,12 @@ fun KaTeXInlineParagraphView(
     val initialWidthDp = (LocalConfiguration.current.screenWidthDp - 48).coerceAtLeast(160).dp
     var containerWidthDp by remember { mutableStateOf(initialWidthDp) }
     val fontSizeSp = if (style.fontSize.value > 0f) style.fontSize.value else 16f
-    val fontSizePx = fontSizeSp.roundToInt().coerceAtLeast(12)
+    val fontSizePx = (fontSizeSp * density.fontScale).roundToInt().coerceIn(12, 48)
     val textColorHex = textColor.toCssHex()
 
     val richLatexItems = remember(segments) {
         segments.mapNotNull { seg ->
-            if (seg is InlineMathSegment.Math && needsRichKaTeXWebView(listOf(seg))) {
+            if (seg is InlineMathSegment.Math && seg.latex.length <= 4096) {
                 seg.latex
             } else {
                 null

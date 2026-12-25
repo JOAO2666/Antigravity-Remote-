@@ -42,6 +42,11 @@ object Notifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    /** A running local stream has no FCM sender. Avoid duplicate alerts on paired hosts. */
+    internal fun shouldNotifyForStream(
+        local: Boolean, remotePush: Boolean, enabled: Boolean, visible: Boolean, stopped: Boolean,
+    ) = enabled && (local || !remotePush) && !visible && !stopped
+
     /** Builds and posts the notification for [m] (iOS NotificationService). One per chat: a newer one replaces it. */
     /** `computer`: endpoint id of the computer that sent it; approvals are answered only there. */
     fun post(context: Context, m: PushMessage, computer: String) {

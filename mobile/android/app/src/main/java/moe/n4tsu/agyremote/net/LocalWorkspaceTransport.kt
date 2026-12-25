@@ -185,14 +185,23 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 }
                 "limits.get" -> {
                     val force = params.optBoolean("refresh", false)
-                    if (glibcManager.isEngineInstalled()) {
-                        runCatching {
-                            withTimeoutOrNull(timeoutMs.toLong().coerceAtMost(25_000L)) {
-                                modelRepo.refreshQuotaOnly(forceRefresh = force)
+                    val data = when (appSettings.selectedEngine.value) {
+                        EngineType.CODEX -> com.androidworkspace.runtime.CodexUsage.read(appContext, timeoutMs)
+                        EngineType.OPENCODE -> JSONObject().put("limits", JSONArray()).put("error",
+                            AppLocalization.tr(appContext, "Check your OpenCode provider for usage limits.",
+                                "Consulte os limites no provedor do modelo do OpenCode."))
+                        EngineType.AGY -> {
+                            if (glibcManager.isEngineInstalled()) {
+                                runCatching {
+                                    withTimeoutOrNull(timeoutMs.toLong().coerceAtMost(25_000L)) {
+                                        modelRepo.refreshQuotaOnly(forceRefresh = force)
+                                    }
+                                }
                             }
+                            buildLimits()
                         }
                     }
-                    buildLimits().let { l -> l.keys().forEach { out.put(it, l.get(it)) } }
+                    data.keys().forEach { out.put(it, data.get(it)) }
                 }
                 "models.refresh" -> {
                     val force = params.optBoolean("refresh", false)
@@ -644,7 +653,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             "compact" to "Compact conversation context",
             "init" to "Create AGENTS.md for workspace",
         )
-        val cmdArr = JSONArray(cmds.filter { (name, _) -> name != "effort" || engine == EngineType.OPENCODE }.map { (n, d) -> JSONObject().put("name", n).put("description", d) })
+        val cmdArr = JSONArray(cmds.filter { (name, _) -> name != "effort" || engine.isExternalCli }.map { (n, d) -> JSONObject().put("name", n).put("description", d) })
 
         val engineVersion = when (engine) {
             EngineType.AGY -> appSettings.cachedEngineVersion.value.ifBlank { EngineUpdateManager.CURRENT_ENGINE_VERSION }
@@ -685,6 +694,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
 
     private fun effortLabel(id: String): String = when (id.lowercase()) {
         "default" -> com.androidworkspace.ui.i18n.AppLocalization.tr(appContext, "Default", "Padrão")
+        "none" -> AppLocalization.tr(appContext, "None", "Nenhum")
         "minimal" -> AppLocalization.tr(appContext, "Minimal", "Mínimo")
         "low" -> AppLocalization.tr(appContext, "Low", "Baixo")
         "medium" -> AppLocalization.tr(appContext, "Medium", "Médio")
@@ -698,7 +708,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         .put("models", buildModelsJson(appSettings.selectedEngine.value))
         .put("defaults", currentOptionsJson()))
 
-    @Volatile private var codexCatalog: List<Pair<String, String>> = emptyList()
+    @Volatile private var codexCatalog: List<CodexChoice> = emptyList()
 
     private fun buildModelsJson(engine: EngineType): JSONArray {
         // AGY encodes its tier in the model ID. Only OpenCode consumes #variant.
@@ -737,21 +747,20 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 }
             }
             EngineType.CODEX -> {
-                val codexModels = codexCatalog.ifEmpty { listOf(
-                    "gpt-5-codex" to "GPT-5 Codex",
-                    "o3" to "o3",
-                    "o4-mini" to "o4-mini",
-                    "gpt-4.1" to "GPT-4.1",
-                ) }
-                val selected = appSettings.codexModel.value
-                val extra = if (selected.isNotBlank() && codexModels.none { it.first == selected })
-                    listOf(selected to selected) else emptyList()
-                for ((id, name) in codexModels + extra) {
-                    arr.put(JSONObject().put("id", id).put("name", name).put("efforts", JSONArray()))
+                val choices = codexChoices(codexCatalog, appSettings.codexModel.value)
+                for (choice in choices) {
+                    val levels = JSONArray(choice.levels.map { id ->
+                        JSONObject().put("id", id).put("name", effortLabel(id))
+                    })
+                    arr.put(JSONObject().put("id", choice.id).put("name", choice.name).put("efforts", levels))
                 }
             }
         }
         return arr
+    }
+
+    private fun defaultCodexModel() = appSettings.codexModel.value.ifBlank {
+        codexCatalog.firstOrNull()?.id ?: "gpt-5-codex"
     }
 
     private fun currentOptionsJson(): JSONObject {
@@ -761,7 +770,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             EngineType.OPENCODE -> appSettings.openCodeModel.value.substringBefore('#').ifBlank {
                 openCodeModelRepo.models.value.firstOrNull()?.id ?: "opencode/default"
             }
-            EngineType.CODEX -> appSettings.codexModel.value.ifBlank { "gpt-5-codex" }
+            EngineType.CODEX -> defaultCodexModel()
         }
         val mode = when (AppSettings.normalizeExecutionMode(appSettings.executionMode.value)) {
             "plan" -> "plan"
@@ -772,7 +781,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         }
         return JSONObject()
             .put("model", model)
-            .put("effort", if (engine == EngineType.OPENCODE) appSettings.openCodeEffort.value else JSONObject.NULL)
+            .put("effort", if (engine.isExternalCli) appSettings.effortForEngine(engine) else JSONObject.NULL)
             .put("mode", mode)
     }
 
@@ -782,10 +791,19 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             "model" -> when (appSettings.selectedEngine.value) {
                 EngineType.AGY -> appSettings.setModel(value)
                 EngineType.OPENCODE -> appSettings.setOpenCodeModel(value)
-                EngineType.CODEX -> appSettings.setCodexModel(value)
+                EngineType.CODEX -> {
+                    appSettings.setCodexModel(value)
+                    if (appSettings.codexEffort.value !in codexChoices(codexCatalog, value).firstOrNull { it.id == value }?.levels.orEmpty())
+                        appSettings.setCodexEffort("default")
+                }
             }
             "effort" -> when (appSettings.selectedEngine.value) {
                 EngineType.OPENCODE -> appSettings.setOpenCodeEffort(value)
+                EngineType.CODEX -> {
+                    val id = defaultCodexModel()
+                    val levels = codexChoices(codexCatalog, id).firstOrNull { it.id == id }?.levels.orEmpty()
+                    appSettings.setCodexEffort(if (value in levels) value else "default")
+                }
                 else -> Unit
             }
             "mode" -> {
@@ -1117,7 +1135,25 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
 }
 
 /** Codex populates this catalog during login and normal CLI usage. Never start a paid turn to probe models. */
-internal fun readCodexCatalog(file: File): List<Pair<String, String>> = runCatching {
+internal data class CodexChoice(val id: String, val name: String, val levels: List<String>)
+
+private fun fallbackLevels(id: String): List<String> = when {
+    id.startsWith("gpt-5.5") || id.startsWith("gpt-5.4") || id.startsWith("gpt-5.3") ||
+        id.startsWith("gpt-5.2") -> listOf("default", "low", "medium", "high", "xhigh")
+    id.startsWith("gpt-5") || id.startsWith("o3") || id.startsWith("o4-") -> listOf("default", "low", "medium", "high")
+    else -> emptyList()
+}
+
+internal fun codexChoices(cached: List<CodexChoice>, selected: String): List<CodexChoice> {
+    val choices = cached.ifEmpty {
+        listOf("gpt-5-codex" to "GPT-5 Codex", "o3" to "o3", "o4-mini" to "o4-mini", "gpt-4.1" to "GPT-4.1")
+            .map { (id, name) -> CodexChoice(id, name, fallbackLevels(id)) }
+    }
+    return if (selected.isBlank() || choices.any { it.id == selected }) choices
+        else choices + CodexChoice(selected, selected, fallbackLevels(selected))
+}
+
+internal fun readCodexCatalog(file: File): List<CodexChoice> = runCatching {
     if (!file.isFile || file.length() !in 1..4_194_304 || java.nio.file.Files.isSymbolicLink(file.toPath())) return emptyList()
     val entries = JSONObject(file.readText()).getJSONArray("models")
     (0 until entries.length()).mapNotNull { index ->
@@ -1125,8 +1161,16 @@ internal fun readCodexCatalog(file: File): List<Pair<String, String>> = runCatch
         if (obj.optString("visibility", "list") != "list") return@mapNotNull null
         val id = obj.optString("slug")
         if (!id.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}"))) return@mapNotNull null
-        id to obj.optString("display_name").ifBlank { id }
-    }.distinctBy { it.first }
+        val advertised = obj.optJSONArray("supported_reasoning_levels")
+        val levels = if (advertised == null) fallbackLevels(id) else {
+            val supported = (0 until advertised.length()).mapNotNull { i ->
+                advertised.optJSONObject(i)?.optString("effort") ?: advertised.optString(i)
+            }
+            AppSettings.CODEX_EFFORTS.filter { it in supported }
+                .let { if (it.isEmpty()) emptyList() else listOf("default") + it }
+        }
+        CodexChoice(id, obj.optString("display_name").ifBlank { id }, levels)
+    }.distinctBy { it.id }
 }.getOrDefault(emptyList())
 
 internal fun quotaWindow(name: String, label: String): String {

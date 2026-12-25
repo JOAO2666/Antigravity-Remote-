@@ -1,5 +1,6 @@
 package com.androidworkspace.ui.chat
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -79,7 +80,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatLoggerSheet(
     onDismiss: () -> Unit,
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val logger = remember { ChatLogger.getInstance(context) }
@@ -150,6 +152,7 @@ fun ChatLoggerSheet(
     moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
         onDismiss = onDismiss,
         sheetState = sheetState,
+        embedded = embedded,
     ) {
         Column(
             modifier = Modifier
@@ -183,7 +186,7 @@ fun ChatLoggerSheet(
 
                 IconButton(
                     onClick = {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                        if (embedded) onDismiss() else scope.launch { sheetState.hide() }.invokeOnCompletion {
                             if (!sheetState.isVisible) {
                                 onDismiss()
                             }
@@ -191,8 +194,8 @@ fun ChatLoggerSheet(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        imageVector = if (embedded) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Close,
+                        contentDescription = if (embedded) com.androidworkspace.ui.i18n.t("Back", "Voltar") else com.androidworkspace.ui.i18n.t("Close", "Fechar"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

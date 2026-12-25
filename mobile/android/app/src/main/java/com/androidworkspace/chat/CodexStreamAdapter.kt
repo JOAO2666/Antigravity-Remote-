@@ -1,5 +1,6 @@
 package com.androidworkspace.chat
 
+import com.androidworkspace.service.AppSettings
 import android.content.Context
 import android.util.Log
 import com.androidworkspace.model.TokenUsage
@@ -84,7 +85,8 @@ class CodexStreamAdapter(private val context: Context) {
             threadId: String? = null,
             model: String = "",
             executablePath: String = "/usr/local/bin/codex",
-            imagePaths: List<String> = emptyList()
+            imagePaths: List<String> = emptyList(),
+            effort: String = "default"
         ): List<String> {
             val args = mutableListOf(
                 executablePath,
@@ -93,6 +95,8 @@ class CodexStreamAdapter(private val context: Context) {
                 "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check"
             )
+            val level = AppSettings.normalizeCodexEffort(effort)
+            if (level != "default") args.addAll(listOf("-c", "model_reasoning_effort=\"$level\""))
             val trimmedModel = model.trim()
             if (trimmedModel.isNotEmpty()) {
                 args.add("--model")
@@ -275,7 +279,8 @@ class CodexStreamAdapter(private val context: Context) {
         threadId: String?,
         model: String,
         workingDir: String,
-        imagePaths: List<String> = emptyList()
+        imagePaths: List<String> = emptyList(),
+        effort: String = "default"
     ): ProcessBuilder {
         val prootBin = ProotRunner.getProotBinary(context)
         if (!prootBin.exists() || !prootBin.canExecute()) {
@@ -294,7 +299,8 @@ class CodexStreamAdapter(private val context: Context) {
             threadId = threadId,
             model = model,
             executablePath = executablePath,
-            imagePaths = imagePaths
+            imagePaths = imagePaths,
+            effort = effort
         )
         val fullCommand = ProotRunner.buildProotArgs(
             context = context,
@@ -343,6 +349,7 @@ class CodexStreamAdapter(private val context: Context) {
         model: String = "",
         workingDir: String,
         imagePaths: List<String> = emptyList(),
+        effort: String = "default",
         onThreadId: (String) -> Unit = {},
         onTextDelta: (String) -> Unit = {},
         onReasoningDelta: (String) -> Unit = {},
@@ -366,7 +373,7 @@ class CodexStreamAdapter(private val context: Context) {
         val isFreePlanAccount = codexAuth.isFreeChatGptAccount()
 
         logger.logProcess("CODEX_SPAWN", "Starting Codex turn (thread=${threadId ?: "<new>"}, model=${model.ifBlank { "<default>" }}, freePlan=$isFreePlanAccount)")
-        val pb = buildProotProcessBuilder(prompt, threadId, model, workingDir, imagePaths)
+        val pb = buildProotProcessBuilder(prompt, threadId, model, workingDir, imagePaths, effort)
         val proc = pb.start()
         val turnControl = TurnControl(proc)
         activeTurn = turnControl

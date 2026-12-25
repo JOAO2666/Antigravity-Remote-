@@ -3358,6 +3358,7 @@ class StreamJsonManager private constructor(
                     }
                     EngineType.CODEX -> {
                         val res = codexAdapter.executeTurn(
+                            effort = appSettings.codexEffort.value,
                             imagePaths = imagePaths,
                             prompt = wirePrompt,
                             threadId = sessionIdAtStart,

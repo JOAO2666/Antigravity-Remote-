@@ -91,9 +91,10 @@ class LocalModeAndTitleTest {
                 prompt = "Como integrar o botão Live Voice?",
                 enabled = true,
                 instructions = PromptInstructionFormatter.DEFAULT_STUDENT_RESPONSE_INSTRUCTIONS,
-            ).replace("\n", "\\n").replace("\"", "\\\"")
+            )
+            // The prompt can contain TeX backslashes as well as quotes and line breaks.
             File(logsDir, "transcript.jsonl").writeText(
-                """{"type":"USER_INPUT","content":"$wrapped"}"""
+                org.json.JSONObject().put("type", "USER_INPUT").put("content", wrapped).toString()
             )
 
             val truncatedDbTitle = "${PromptInstructionFormatter.CUSTOM_INSTRUCTIONS_MARKER} Responda passo a passo..."

@@ -1,5 +1,7 @@
 package moe.n4tsu.agyremote.state
 
+import moe.n4tsu.agyremote.push.Notifications
+import moe.n4tsu.agyremote.push.PushMessage
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -289,6 +291,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         setModel(cached.defaults.model?.takeIf { id -> models.any { it.id == id } } ?: models.firstOrNull()?.id)
         setEffort(null)
         validateEffort(cached.defaults.effort)
+        refreshQuota(false)
         refreshModels(force = false)
     }
 
@@ -377,8 +380,18 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // MARK: selection
-    /** The open chat (iOS selectedChatId). */
-    var currentChatId by mutableStateOf<String?>(null); private set
+    /** The quoted reply is independent of the editable draft until submission. */
+    var quote by mutableStateOf<String?>(null)
+        private set
+    fun cite(text: String?) { quote = text?.trim()?.takeIf { it.isNotEmpty() } }
+
+    private var activeChat by mutableStateOf<String?>(null)
+    var currentChatId: String?
+        get() = activeChat
+        private set(value) {
+            if (activeChat != value) quote = null
+            activeChat = value
+        }
     val selectedChatId: String? get() = currentChatId
     /** The folder path for the next new chat (iOS currentFolderPath). */
     var currentFolder by mutableStateOf(store.lastFolder); private set
@@ -441,7 +454,13 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun removeAttachment(a: Attachment) { Haptics.light(ctx); draftAttachments.removeAll { it.id == a.id } }
 
     /** Sends [draft] and [draftAttachments]; they are cleared only when the message goes out. */
-    fun send(): Boolean = send(draft, draftAttachments.toList()) { bad -> draftAttachments.removeAll { it.id in bad } }
+    fun send(): Boolean {
+        if (!canSend) return false
+        val text = quote?.let { moe.n4tsu.agyremote.ui.chat.quotedDraft(it, draft) } ?: draft
+        val sent = send(text, draftAttachments.toList()) { bad -> draftAttachments.removeAll { it.id in bad } }
+        if (sent) quote = null
+        return sent
+    }
 
     /** Slash commands for a leading `/word`; the first eight for a bare "/". */
     val matchingSlashCommands get(): List<moe.n4tsu.agyremote.net.Command> {
@@ -539,7 +558,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     val options: Options get() = Options(selectedModelId, selectedEffort?.id, selectedModeId)
     val selectedModel: Model? get() = models.firstOrNull { it.id == selectedModelId } ?: models.firstOrNull()
     val availableEfforts: List<Effort> get() =
-        if (isLocalSelected && appSettings.selectedEngine.value == EngineType.OPENCODE) selectedModel?.efforts.orEmpty()
+        if (isLocalSelected && appSettings.selectedEngine.value.isExternalCli) selectedModel?.efforts.orEmpty()
         else emptyList()
     val selectedEffort: Effort? get() = availableEfforts.let { e -> e.firstOrNull { it.id == selectedEffortValue } ?: e.firstOrNull() }
     val selectedMode: Mode? get() = modes.firstOrNull { it.id == selectedModeId } ?: modes.firstOrNull()
@@ -1521,18 +1540,33 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var quotaSource: Pair<String, EngineType?>? = null
+    private var quotaRequest = 0L
+
     /** Re-reads plan limits from the selected computer; unforced reads at most once a minute. */
     fun refreshQuota(force: Boolean) {
         val d = selectedDevice ?: return
+        val source = d.id to appSettings.selectedEngine.value.takeIf { d.isLocal }
+        if (source != quotaSource) {
+            quotaSource = source
+            quotaLoading = false
+            quotaError = null
+            quotaNeedsAuth = false
+            limits = null
+        }
         if (quotaLoading) return
         val now = System.currentTimeMillis()
         if (!force && limits != null && quotaError == null && now - lastQuotaAt < 60_000) return
         quotaLoading = true
         if (force) quotaError = null
         lastQuotaAt = now
+        val request = ++quotaRequest
         viewModelScope.launch {
             try {
-                when (val r = client(d).limits(force)) {
+                val r = client(d).limits(force)
+                if (request != quotaRequest || selectedDevice?.id != d.id ||
+                    (d.isLocal && source.second != appSettings.selectedEngine.value)) return@launch
+                when (r) {
                     is Result.Ok -> {
                         if (r.value.limits.isNotEmpty()) {
                             quotaNeedsAuth = false
@@ -1544,6 +1578,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                             if (d.isLocal && userDisplayName.isNullOrBlank()) refreshLocalAccountProfile(forceNetwork = true)
                             forgetRefilledDismissals()
                         } else {
+                            if (d.isLocal && source.second?.isExternalCli == true) limits = null
                             quotaNeedsAuth = r.value.needsAuth
                             quotaError = r.value.error
                         }
@@ -1553,7 +1588,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                         quotaError = Texts.error(ctx, r.error.code, r.error.message)
                     }
                 }
-            } finally { quotaLoading = false }
+            } finally { if (request == quotaRequest) quotaLoading = false }
         }
     }
 
@@ -1769,7 +1804,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun selectModel(m: Model) {
         Haptics.selection(ctx)
         setModel(m.id)
-        validateEffort(appSettings.openCodeEffort.value)
+        validateEffort(appSettings.effortForEngine(appSettings.selectedEngine.value))
         sendOptions(listOfNotNull("model" to m.id, selectedEffort?.let { "effort" to it.id }))
     }
 
@@ -2058,6 +2093,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                 if (title.isNotEmpty() && cid != null) patchChat(cid) { it.copy(title = title) }
             }
             "turn.approval" -> ev.optJSONObject("approval")?.let(Approval::from)?.let { a ->
+                if (agentOf(t)?.approvals?.none { it.id == a.id } == true)
+                    alertForTurn(t, if (a.isQuestion) "question" else "permission")
                 Haptics.attention(ctx)
                 mutateAgent(t) { m ->
                     val i = m.approvals.indexOfFirst { it.id == a.id }
@@ -2074,6 +2111,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                     ?: agentOf(t)?.startedAtMs?.let { ((System.currentTimeMillis() - it).coerceAtLeast(100L)) / 1000.0 }
                 val tok = moe.n4tsu.agyremote.net.TurnTokens.from(ev.optJSONObject("usage") ?: ev.optJSONObject("tokens"))
                 mutateAgent(t) { it.copy(seconds = secs ?: it.seconds, tokens = tok ?: it.tokens) }
+                alertForTurn(t, "turn_complete")
                 finish(requestId)
             }
             "turn.stopped" -> {
@@ -2115,9 +2153,21 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         if (t.stopRequested) device(t.deviceId)?.let { d -> viewModelScope.launch { client(d).stop(cid) } }
     }
 
+    private fun alertForTurn(turn: LiveTurn, kind: String) {
+        val host = device(turn.deviceId) ?: return
+        if (host.isDemo || !Notifications.shouldNotifyForStream(host.isLocal, firebaseReady,
+                notificationsEnabled, PushState.foreground && isViewing(turn), turn.stopRequested)) return
+        // No message content or commands on the lock screen. Approval stays in the app.
+        val body = if (kind == "turn_complete") R.string.local_alert_done else R.string.local_alert_action
+        val msg = PushMessage(kind, turn.chatId.orEmpty(), null, ctx.getString(R.string.app_name),
+            ctx.getString(body), host.id)
+        if (msg.settingKind?.let(::notifyKind) == true) Notifications.post(ctx, msg, host.id)
+    }
+
     private fun fail(requestId: String, message: String) {
         turns[requestId]?.let { t ->
             mutateAgent(t) { it.copy(text = if (it.text.isEmpty()) message else it.text + "\n\n" + message) }
+            alertForTurn(t, "turn_failed")
             turnNoticeByChat[t.cacheKey] = message
         }
         toast(message)
@@ -2260,7 +2310,9 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             fetchPushToken()
         } else {
             pushSignatures.clear()
-            devices.forEach { d -> viewModelScope.launch { client(d).unregisterNotifications() } }
+            if (firebaseReady) devices.filterNot { it.isLocal || it.isDemo }.forEach { d ->
+                viewModelScope.launch { client(d).unregisterNotifications() }
+            }
             dropPushToken()
         }
     }
@@ -2280,7 +2332,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     /** Computers waiting for a grant request, sent together a moment later ([flushGrantRequests]). */
     private val grantWanted = LinkedHashSet<String>()
     private var grantFlush: kotlinx.coroutines.Job? = null
-    private val firebaseReady: Boolean get() = runCatching { FirebaseApp.getApps(ctx).isNotEmpty() }.getOrDefault(false)
+    val firebaseReady: Boolean get() = runCatching { FirebaseApp.getInstance() }.isSuccess
 
     private fun installPushHooks() {
         PushState.onNewToken = { t -> if (t != pushToken) { pushToken = t; registerPushEverywhere() } }
@@ -2291,11 +2343,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks Firebase for this install's token (iOS registerForRemoteNotifications). */
     private fun fetchPushToken() {
-        if (!firebaseReady) {
-            // Built without app/google-services.json (see docs/push-android.md).
-            toast(Texts.get(ctx, "push_couldnt_turn_on", "Couldn't turn on notifications: %s", "Firebase is not configured in this build"))
-            return
-        }
+        if (!firebaseReady) return
         val fm = FirebaseMessaging.getInstance()
         fm.isAutoInitEnabled = true
         fm.token
@@ -2408,7 +2456,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun registerPush(id: String, force: Boolean) {
         val token = pushToken ?: return
         val d = device(id) ?: return
-        if (!notificationsEnabled || d.isDemo || d.isLocal) return
+        if (!firebaseReady || !notificationsEnabled || d.isDemo || d.isLocal) return
         // Its own key: no computer can make notifications that look like another's.
         val key = store.pushKeyFor(id)
         val kinds = PUSH_KINDS.filter(store::notifyKind).sorted()
@@ -2530,6 +2578,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         onBackground()
         turns.clear(); reindexTurns()
         viewingDraftKey = null
+        quotaRequest++; quotaSource = null
         syncJobs.clear(); lastSyncAt.clear(); lastInfoAt.clear(); lastQuotaAt = 0
         failuresByDevice.clear(); deviceStates.clear()
         openSeq.clear(); openInFlight.clear(); optionsAdopted.clear(); optionsPushed.clear()
@@ -2552,7 +2601,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         hasBeenBackgrounded = false; networkChangedSinceForeground = false
         relayAsked = false; relayDeclined = false; consecutiveFailures = 0
         notificationsEnabled = false; groupByFolder = true; folderSort = "recent"; projectsCollapsed = false; onboardingComplete = false
-        openFolders.clear(); autoExpandFolders = true; autoExpanded.clear(); draft = ""; draftAttachments.clear()
+        openFolders.clear(); autoExpandFolders = true; autoExpanded.clear(); quote = null; draft = ""; draftAttachments.clear()
         updateTheme(ThemeSetting.SYSTEM)
         indicatorStyle = store.indicator
         glow = GlowState.IDLE
