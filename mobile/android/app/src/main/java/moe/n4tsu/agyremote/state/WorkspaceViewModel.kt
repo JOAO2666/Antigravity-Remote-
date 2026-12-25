@@ -916,7 +916,14 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveDevices(list: List<PairedDevice>) {
         val changed = list.map { it.storedKey } != devices.map { it.storedKey }
         devices = list
-        if (changed) store.devices = list
+        if (changed) runCatching { store.devices = list }.onFailure {
+            // Some watches ship without a functioning Android Keystore. Never
+            // persist a ticket in plaintext, or leave an old pairing after removal.
+            store.clearDeviceTickets()
+            toast(com.androidworkspace.ui.i18n.AppLocalization.tr(ctx,
+                "Secure storage unavailable. This connection lasts until the app exits.",
+                "Armazenamento seguro indisponível. A conexão só vale nesta sessão."))
+        }
     }
 
     /** Whether a computer and this app fit together (protocol, then versions); only while connected. */

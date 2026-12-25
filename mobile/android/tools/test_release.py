@@ -41,6 +41,26 @@ class ReleaseTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_release.check_library(name, data[:18] + b"\0\0" + data[20:])
 
+    def test_watch_requires_arm32_p2p_and_rejects_arm64_masquerading_as_arm32(self):
+        import tarfile
+        archive = Path(__file__).resolve().parent / "proot-arm64.tar.gz"
+        with tarfile.open(archive) as files:
+            arm32 = files.extractfile("libproot-loader32.so").read()
+            arm64 = files.extractfile("libproot.so").read()
+        with zipfile.ZipFile(io.BytesIO(), mode="w") as apk:
+            for name in verify_release.REQUIRED:
+                apk.writestr("lib/arm64-v8a/" + name, arm32 if name == "libproot-loader32.so" else arm64)
+            with self.assertRaisesRegex(ValueError, "Missing native libraries for lib/armeabi-v7a"):
+                verify_release.check_libraries(apk, watch=True)
+            for name in ("libagy_p2p_jni.so", "libzxingcpp_android.so"):
+                apk.writestr("lib/armeabi-v7a/" + name, arm32)
+            self.assertEqual(len(verify_release.REQUIRED) + 2, verify_release.check_libraries(apk, watch=True))
+            with self.assertRaisesRegex(ValueError, "Unexpected ABI"):
+                verify_release.check_libraries(apk)
+            apk.writestr("lib/armeabi-v7a/libbad.so", arm64)
+            with self.assertRaisesRegex(ValueError, "invalid ELF"):
+                verify_release.check_libraries(apk, watch=True)
+
     def test_missing_or_foreign_libraries_fail_validation(self):
         with zipfile.ZipFile(io.BytesIO(), mode="w") as apk:
             with self.assertRaisesRegex(ValueError, "Missing native"):

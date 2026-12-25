@@ -3,11 +3,21 @@
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
 ![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.9%20%C2%B7%2014-15803D?style=flat-square)
+![AGY Watch](https://img.shields.io/badge/Watch%201.4.0-Android%208.1%2B-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
-## Primeiros passos
+## AGY Watch para telas pequenas
+
+Este ramo inclui uma edição compacta para relógios com Android 8.1 ou superior que aceitam APKs. Abra **Demo** ou **Demonstração** para conhecer a interface. Em ARM de 32 ou 64 bits, selecione **Parear PC** e siga as instruções do conector. Em Android ARM64, a opção **Usar no relógio** também permite instalar o ambiente Linux se o firmware aceitar o PRoot.
+
+| Início em ARM32 | Menu | Escrever |
+| --- | --- | --- |
+| ![Início com pareamento e demonstração](docs/screenshots/watch-inicio.png) | ![Menu com histórico e modelo](docs/screenshots/watch-menu.png) | ![Mensagem e ditado](docs/screenshots/watch-escrever.png) |
+
+Capturas da interface no Android 8.1 simulado em 180 × 212 dp. [Requisitos, limites e compilação do AGY Watch](mobile/android/README.md#agy-watch-140-para-android-81). Use a edição normal no celular. Os dois APKs têm o mesmo identificador de aplicativo.
+
+## Primeiros passos no celular
 
 | Onde está o projeto? | Como começar |
 | --- | --- |

@@ -1,5 +1,11 @@
 package moe.n4tsu.agyremote.ui.workspace
 
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.os.Build
+import androidx.annotation.RequiresApi
+import moe.n4tsu.agyremote.BuildConfig
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -32,12 +38,7 @@ internal fun photoSize(width: Int, height: Int): Pair<Int, Int> {
 /** Decode with EXIF orientation and a bounded size, stripping EXIF on re-encode. */
 internal fun readPhoto(context: Context, uri: Uri): Attachment {
     require(uri.scheme == "content")
-    val source = ImageDecoder.createSource(context.contentResolver, uri)
-    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-        val (width, height) = photoSize(info.size.width, info.size.height)
-        decoder.setTargetSize(width, height)
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-    }
+    val bitmap = if (Build.VERSION.SDK_INT >= 28) decodeModern(context, uri) else decodeOreo(context, uri)
     return try {
         val out = ByteArrayOutputStream()
         check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out))
@@ -45,6 +46,48 @@ internal fun readPhoto(context: Context, uri: Uri): Attachment {
     } finally {
         bitmap.recycle()
     }
+}
+
+@RequiresApi(28)
+private fun decodeModern(context: Context, uri: Uri): Bitmap {
+    val source = ImageDecoder.createSource(context.contentResolver, uri)
+    return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val (width, height) = photoSize(info.size.width, info.size.height)
+        val scale = if (BuildConfig.WATCH) minOf(1f, 1024f / maxOf(width, height)) else 1f
+        decoder.setTargetSize(maxOf(1, (width * scale).toInt()), maxOf(1, (height * scale).toInt()))
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+}
+
+// ImageDecoder was added in API 28. Read bounds before allocating any pixels on Oreo.
+private fun decodeOreo(context: Context, uri: Uri): Bitmap {
+    fun stream() = requireNotNull(context.contentResolver.openInputStream(uri))
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    stream().use { BitmapFactory.decodeStream(it, null, options) }
+    require(options.outWidth > 0 && options.outHeight > 0)
+    options.inJustDecodeBounds = false
+    options.inSampleSize = 1
+    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1024) {
+        options.inSampleSize *= 2
+    }
+    val orientation = runCatching {
+        stream().use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(270f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(270f); postScale(-1f, 1f) }
+        }
+    }
+    val bitmap = stream().use { requireNotNull(BitmapFactory.decodeStream(it, null, options)) }
+    if (matrix.isIdentity) return bitmap
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        .also { if (it !== bitmap) bitmap.recycle() }
 }
 
 internal fun cameraFile(context: Context): File {

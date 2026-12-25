@@ -46,7 +46,7 @@ class ApprovalActionReceiver : BroadcastReceiver() {
         // Otherwise a short-lived endpoint with the phone's identity (the app's own is closed).
         if (!NativeP2P.isAvailable) return false
         val store = Store(context)
-        val transport = NativeTransport(store.secretKeyHex)
+        val transport = runCatching { NativeTransport(store.secretKeyHex) }.getOrNull() ?: return false
         return try {
             transport.setRelayAllowed(store.relayAllowed)
             store.devices.filter { it.id == computer }.any { d ->

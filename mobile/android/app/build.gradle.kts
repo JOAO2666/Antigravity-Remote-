@@ -28,17 +28,31 @@ fun signingValue(name: String): String? =
 val unsignedRelease = providers.gradleProperty("AGY_UNSIGNED_RELEASE").orNull.toBoolean()
 val uploadStoreFile = signingValue("AGY_UPLOAD_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
 
+// One source tree, separate packages for distribution. Watch uses the same protocol and signer.
+val watch = providers.gradleProperty("AGY_WATCH").orNull.toBoolean()
+
 android {
     namespace = "moe.n4tsu.agyremote"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "moe.n4tsu.agyremote"
-        minSdk = 31
+        minSdk = if (watch) 27 else 31
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.3.9"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        versionCode = 15
+        versionName = "1.4.0"
+        if (watch) versionNameSuffix = "-watch"
+        buildConfigField("boolean", "WATCH", watch.toString())
+        // Only AArch64 runs the local PTY and PRoot bridge. P2P is built separately for both CPUs.
+        if (watch) externalNativeBuild.cmake.abiFilters += "arm64-v8a"
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (watch) abiFilters += "armeabi-v7a"
+        }
+    }
+
+    if (watch) {
+        sourceSets.getByName("main").jniLibs.setSrcDirs(listOf("../watch/src/main/jniLibs"))
     }
 
     externalNativeBuild {
@@ -74,6 +88,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    if (watch) {
+        sourceSets.getByName("test").kotlin.srcDir("src/watchTest/java")
+    }
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -116,6 +133,7 @@ kotlin {
 val buildRust by tasks.registering(Exec::class) {
     group = "native"
     workingDir = rootProject.projectDir
+    if (watch) environment("AGY_WATCH", "true")
     commandLine("bash", "native/build-rust.sh")
 }
 

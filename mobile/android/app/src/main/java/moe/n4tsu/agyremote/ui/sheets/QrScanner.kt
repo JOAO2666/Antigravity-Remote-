@@ -1,5 +1,9 @@
 package moe.n4tsu.agyremote.ui.sheets
 
+import androidx.compose.foundation.layout.aspectRatio
+import moe.n4tsu.agyremote.BuildConfig
+import moe.n4tsu.agyremote.ui.watch.Page
+import moe.n4tsu.agyremote.ui.watch.Label
 import kotlinx.coroutines.launch
 import moe.n4tsu.agyremote.ui.components.plainClickable
 import androidx.compose.foundation.layout.height
@@ -69,11 +73,14 @@ import java.util.concurrent.Executors
 @Composable
 fun QrScannerSheet(onDismiss: () -> Unit, onCode: (String) -> Unit) {
     val context = LocalContext.current
-    val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    var failed by remember { mutableStateOf(false) }
+    val hasCamera = !failed && context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var denied by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; denied = !ok }
-    LaunchedEffect(Unit) { if (hasCamera && !granted) permission.launch(Manifest.permission.CAMERA) }
+    LaunchedEffect(Unit) {
+        if (hasCamera && !granted) runCatching { permission.launch(Manifest.permission.CAMERA) }.onFailure { denied = true }
+    }
 
     // Presented like an iOS sheet: slides up on open, slides down before it is removed.
     val slide = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -83,8 +90,21 @@ fun QrScannerSheet(onDismiss: () -> Unit, onCode: (String) -> Unit) {
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = slide.value * size.height }.background(Color.Black)) {
             if (hasCamera && granted) {
-                CameraPreview(onCode)
+                CameraPreview(onCode) { failed = true }
                 Guide()
+            }
+            if (BuildConfig.WATCH) {
+                if (!hasCamera || denied) {
+                    Page("Câmera", close) { Label("Câmera indisponível. Cole o código do computador.") }
+                } else {
+                    Text("Cancelar", style = AppType.sans(14f, color = Color.White),
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                            .background(Color.Black.copy(alpha = 0.7f), CircleShape)
+                            .plainClickable(onClick = close).padding(12.dp))
+                }
+                return@Box
+            }
+            if (hasCamera && granted) {
                 // The hint in a frosted capsule, `agy-connector pair` in monospace (iOS inline code).
                 val hint = moe.n4tsu.agyremote.state.Texts.get(LocalContext.current, "point_at_the_qr_code_printed_by_agy_connector_pa", "Point at the QR code printed by `agy-connector pair`")
                 val styled = androidx.compose.ui.text.buildAnnotatedString {
@@ -118,7 +138,8 @@ fun QrScannerSheet(onDismiss: () -> Unit, onCode: (String) -> Unit) {
 private fun Guide() {
     val ring = moe.n4tsu.agyremote.ui.theme.LocalAppColors.current.accentRing
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(GUIDE_DP.dp).border(2.2.dp, ring, RoundedCornerShape(24.dp)))
+        val frame = if (BuildConfig.WATCH) Modifier.fillMaxWidth(0.55f).aspectRatio(1f) else Modifier.size(GUIDE_DP.dp)
+        Box(frame.border(2.2.dp, ring, RoundedCornerShape(24.dp)))
     }
 }
 
@@ -148,77 +169,85 @@ private class QrDecoder {
 }
 
 @Composable
-private fun CameraPreview(onCode: (String) -> Unit) {
+private fun CameraPreview(onCode: (String) -> Unit, onUnavailable: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     val done = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val cameraRef = remember { java.util.concurrent.atomic.AtomicReference<androidx.camera.core.Camera?>(null) }
-    val viewSize = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val focusPoint = remember { java.util.concurrent.atomic.AtomicReference<androidx.camera.core.MeteringPoint?>(null) }
-    val guidePx = GUIDE_DP * context.resources.displayMetrics.density
+    val bound = remember { java.util.concurrent.atomic.AtomicReference<ProcessCameraProvider?>(null) }
     DisposableEffect(Unit) {
         onDispose {
-            // Reset the zoom stepped up while scanning.
-            cameraRef.getAndSet(null)?.cameraControl?.setZoomRatio(1f)
+            done.set(true)
+            cameraRef.set(null)
+            bound.getAndSet(null)?.unbindAll()
             executor.shutdown()
         }
     }
     AndroidView(factory = { ctx ->
         val view = PreviewView(ctx)
-        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> viewSize.set((v.width.toLong() shl 32) or v.height.toLong()) }
-        val providerFuture = ProcessCameraProvider.getInstance(ctx)
+        val providerFuture = runCatching { ProcessCameraProvider.getInstance(ctx) }.getOrElse {
+            view.post { if (!done.get()) onUnavailable() }
+            return@AndroidView view
+        }
         providerFuture.addListener({
-            val provider = providerFuture.get()
-            val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                // The default 640×480 is too coarse for the dense pairing QR; analyse at about 1080p.
-                .setResolutionSelector(androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
-                    .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy(
-                        android.util.Size(1920, 1080),
-                        androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
-                    .build())
-                .build()
-            val decoder = QrDecoder()
-            val started = android.os.SystemClock.elapsedRealtime()
-            var lastRun = 0L
-            var lastFocus = 0L
-            analysis.setAnalyzer(executor) { proxy ->
-                try {
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    // Throttle to about 8 decodes a second.
-                    if (done.get() || now - lastRun < 120) return@setAnalyzer
-                    lastRun = now
-                    val size = viewSize.get()
-                    val raw = decoder.decode(proxy)
-                    if (raw != null) {
-                        if (done.compareAndSet(false, true)) {
-                            ContextCompat.getMainExecutor(context).execute { Haptics.success(context); onCode(raw) }
+            if (done.get()) return@addListener
+            runCatching {
+                val provider = providerFuture.get()
+                val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    // The default 640×480 is too coarse for the dense pairing QR; analyse at about 1080p.
+                    .setResolutionSelector(androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                        .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy(
+                            if (BuildConfig.WATCH) android.util.Size(960, 720) else android.util.Size(1920, 1080),
+                            androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                        .build())
+                    .build()
+                val decoder = QrDecoder()
+                var lastRun = 0L
+                var lastFocus = 0L
+                analysis.setAnalyzer(executor) { proxy ->
+                    try {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        // Throttle to about 8 decodes a second.
+                        if (done.get() || now - lastRun < 120) return@setAnalyzer
+                        lastRun = now
+                        val raw = decoder.decode(proxy)
+                        if (raw != null) {
+                            if (done.compareAndSet(false, true)) {
+                                ContextCompat.getMainExecutor(context).execute { Haptics.success(context); onCode(raw) }
+                            }
+                            return@setAnalyzer
                         }
-                        return@setAnalyzer
-                    }
-                    // Nothing found: refocus on the centre now and then (screens fool continuous AF).
-                    if (now - lastFocus > 2500) {
-                        lastFocus = now
-                        val cam = cameraRef.get()
-                        val pt = focusPoint.get()
-                        if (cam != null && pt != null) {
-                            cam.cameraControl.startFocusAndMetering(androidx.camera.core.FocusMeteringAction.Builder(pt).disableAutoCancel().build())
+                        // Nothing found: refocus on the centre now and then (screens fool continuous AF).
+                        if (now - lastFocus > 2500) {
+                            lastFocus = now
+                            val cam = cameraRef.get()
+                            val pt = focusPoint.get()
+                            if (cam != null && pt != null) {
+                                runCatching { cam.cameraControl.startFocusAndMetering(androidx.camera.core.FocusMeteringAction.Builder(pt).disableAutoCancel().build()) }
+                            }
                         }
+                    } finally {
+                        proxy.close()
                     }
-                } finally {
-                    proxy.close()
                 }
-            }
-            provider.unbindAll()
-            val camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            cameraRef.set(camera)
-            // Keep refocusing on the centre, where the guide square is.
-            val centre = view.meteringPointFactory.createPoint(view.width / 2f, view.height / 2f)
-            focusPoint.set(centre)
-            camera.cameraControl.startFocusAndMetering(
-                androidx.camera.core.FocusMeteringAction.Builder(centre).setAutoCancelDuration(2, java.util.concurrent.TimeUnit.SECONDS).build())
+                provider.unbindAll()
+                val selector = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) CameraSelector.DEFAULT_BACK_CAMERA
+                    else CameraSelector.DEFAULT_FRONT_CAMERA
+                val camera = provider.bindToLifecycle(owner, selector, preview, analysis)
+                bound.set(provider)
+                cameraRef.set(camera)
+                // Keep refocusing on the centre, where the guide square is.
+                val centre = view.meteringPointFactory.createPoint(view.width / 2f, view.height / 2f)
+                focusPoint.set(centre)
+                runCatching {
+                    camera.cameraControl.startFocusAndMetering(
+                        androidx.camera.core.FocusMeteringAction.Builder(centre).setAutoCancelDuration(2, java.util.concurrent.TimeUnit.SECONDS).build())
+                }
+            }.onFailure { if (!done.get()) onUnavailable() }
         }, ContextCompat.getMainExecutor(ctx))
         view
     }, modifier = Modifier.fillMaxSize())

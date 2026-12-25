@@ -34,12 +34,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         vm.localizeStatusWords(this)
         handleIncomingIntent(intent)
-        if (vm.devices.any { it.isLocal }) {
+        if (vm.devices.any { it.isLocal } && (!BuildConfig.WATCH || android.os.Process.is64Bit())) {
             runCatching { AgySessionService.startService(this) }
         }
         moe.n4tsu.agyremote.ui.chat.ChatLinks.onLink = vm::handleChatLink
         setContent {
-            val dark = when (vm.theme) { ThemeSetting.SYSTEM -> isSystemInDarkTheme(); ThemeSetting.DARK -> true; ThemeSetting.LIGHT -> false }
+            val dark = BuildConfig.WATCH || when (vm.theme) { ThemeSetting.SYSTEM -> isSystemInDarkTheme(); ThemeSetting.DARK -> true; ThemeSetting.LIGHT -> false }
             LaunchedEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(style, style)
@@ -54,10 +54,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             AppTheme(
-                setting = vm.theme,
+                setting = if (BuildConfig.WATCH) ThemeSetting.DARK else vm.theme,
                 paletteId = vm.themePalette,
                 languageCode = vm.appLanguage,
             ) {
+                if (BuildConfig.WATCH) {
+                    moe.n4tsu.agyremote.ui.watch.WatchWorkspace(vm)
+                    return@AppTheme
+                }
                 MathJaxEngineHost()
                 Crossfade(vm.showsSetup, label = "root") { setup ->
                     if (setup) SetupScreen(vm) else WorkspaceScreen(vm)

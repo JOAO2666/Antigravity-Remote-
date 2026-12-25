@@ -26,6 +26,8 @@ class AgyApp : Application() {
             previousHandler?.uncaughtException(thread, throwable)
         }
         runCatching { Notifications.createChannels(this) }
+        // Avoid widget workers and voice overlays on limited-memory watch builds.
+        if (BuildConfig.WATCH) return
         runCatching { WidgetSyncManager.start(this) }
         runCatching { TodoWidgetSyncManager.start(this) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

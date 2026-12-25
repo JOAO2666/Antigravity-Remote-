@@ -5,11 +5,17 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -n 1)}"
+if [[ "${AGY_WATCH:-false}" == true ]]; then
+    api=27
+    output="$root/watch/src/main/jniLibs/arm64-v8a"
+else
+    api=31
+    output="$root/app/src/main/jniLibs/arm64-v8a"
+fi
 for bin in "$ndk"/toolchains/llvm/prebuilt/*/bin; do
-    [[ -x "$bin/aarch64-linux-android31-clang" ]] && break
+    [[ -x "$bin/aarch64-linux-android${api}-clang" ]] && break
 done
-[[ -x "$bin/aarch64-linux-android31-clang" ]] || { echo "Android NDK not found in $ndk" >&2; exit 1; }
-output="$root/app/src/main/jniLibs/arm64-v8a"
+[[ -x "$bin/aarch64-linux-android${api}-clang" ]] || { echo "Android NDK not found in $ndk" >&2; exit 1; }
 tmp="$(mktemp -d)"
 trap 'rm -f "$tmp/termux.c" "$tmp/libtermux.so"; rmdir "$tmp"' EXIT
 
@@ -34,7 +40,7 @@ else
 fi
 verify_digest "$tmp/termux.c" 729112f2e66cdddb7e7311ddf8a89ad54037a54bddbf4d5291f2e1fff5b97373
 verify_digest "$root/tools/proot-arm64.tar.gz" 3c57f7c044bea652d153a0f1503fd677e68088072eadb738c4743afd6a0bd7d6
-"$bin/aarch64-linux-android31-clang" -shared -fPIC -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+"$bin/aarch64-linux-android${api}-clang" -shared -fPIC -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
     -Wl,-soname,libtermux.so,-z,max-page-size=16384,-z,common-page-size=16384,--no-undefined \
     "$tmp/termux.c" -o "$tmp/libtermux.so"
 mkdir -p "$output"

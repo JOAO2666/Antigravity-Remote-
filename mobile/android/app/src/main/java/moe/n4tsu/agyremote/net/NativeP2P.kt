@@ -46,7 +46,7 @@ object NativeP2P {
 }
 
 class NativeTransport(secretHex: String?) : P2PTransport {
-    private var handle: Long = NativeP2P.nativeCreate(secretHex)
+    private var handle: Long = NativeP2P.nativeCreate(secretHex).also { check(it != 0L) }
 
     override fun identity() = JSONObject(NativeP2P.nativeIdentityJson(handle))
     override fun parseTicket(raw: String) = JSONObject(NativeP2P.nativeParseTicket(raw))
@@ -97,6 +97,9 @@ object SharedTransport {
     @Volatile private var instance: P2PTransport? = null
 
     fun get(secretHex: String?): P2PTransport = instance ?: synchronized(this) {
-        instance ?: (if (NativeP2P.isAvailable) NativeTransport(secretHex) else UnavailableTransport()).also { instance = it }
+        instance ?: runCatching {
+            check(NativeP2P.isAvailable)
+            NativeTransport(secretHex)
+        }.getOrElse { UnavailableTransport() }.also { instance = it }
     }
 }

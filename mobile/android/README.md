@@ -1,8 +1,31 @@
 # AGY para Android
 
-O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A versão 1.3.9 usa `versionCode = 14`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK é destinado a dispositivos `arm64-v8a`.
+O app usa Kotlin, Jetpack Compose e uma ponte JNI para o transporte P2P do [conector Rust](../../server/agy-p2p-jni). A compilação padrão deste ramo usa `versionCode = 15`, `applicationId = "moe.n4tsu.agyremote"`, `minSdk = 31`, `targetSdk = 36` e `compileSdk = 37`. O APK é destinado a dispositivos `arm64-v8a`.
 
-## Preparar o ambiente
+## AGY Watch 1.4.0 para Android 8.1
+
+Esta edição destina-se a relógios com Android completo a partir da API 27, processador ARM e permissão para instalar APKs. A versão do Android anunciada para o celular que sincroniza com o relógio não identifica o sistema do próprio relógio. Um firmware fechado sem instalador Android não executa o APK.
+
+O mesmo APK contém duas versões do transporte P2P. O Android seleciona a arquitetura ao instalar. Em `armeabi-v7a`, use **Parear PC** com `agy-connector pair`. Em `arm64-v8a`, a opção **Usar no relógio** também oferece o ambiente Linux. Ele precisa de armazenamento para o Alpine e os motores, RAM disponível e um kernel que permita o PRoot. A arquitetura do processo Android é o que importa, mesmo em um processador de 64 bits.
+
+A tela inicial oferece uma demonstração sem conta. A barra inferior abre o menu, a escrita e o ditado. Durante a geração, o terceiro botão interrompe a resposta. Deslize para cima para ver todas as opções. A edição compacta usa texto selecionável e o ditado do sistema. A interface completa, as fórmulas em WebView e o Live Voice flutuante continuam na edição para celular. Câmera, galeria e ditado dependem dos aplicativos do fabricante.
+
+### Compilar e validar o relógio
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi
+AGY_WATCH=true bash native/prepare-runtime.sh
+AGY_WATCH=true bash native/build-rust.sh
+./gradlew -PAGY_WATCH=true :app:testDebugUnitTest :app:assembleRelease
+python3 tools/test_release.py
+python3 tools/verify_release.py --watch app/build/outputs/apk/release/app-release.apk
+```
+
+As bibliotecas do relógio ficam em `watch/src/main/jniLibs/`. O APK de saída usa o mesmo caminho, identificador e certificado da compilação normal quando recebe a mesma configuração de assinatura. Guarde cada APK separadamente. No celular, instale apenas a edição de celular.
+
+A suíte `WatchTest` executa o `MainActivity` no Robolectric com API 27, em 180 × 212 dp e 160 × 160 dp com tela redonda. Ela cobre navegação, histórico, modelo, envio e parada em modo de demonstração, formulário de pareamento, preparo do Linux, vibração e leitura de JPEG. Para gerar capturas, defina `AGY_SCREENSHOT_DIR` no ambiente de testes. Verifique no aparelho o pareamento com o PC, o retorno após apagar a tela, o teclado, a câmera e o consumo de bateria. Em ARM64, verifique também a instalação do Alpine e a resposta de um motor local.
+
+## Preparar o ambiente do celular
 
 Execute os comandos a partir de `mobile/android/`. Use um JDK 17 ou superior, o SDK Android 37, o NDK 28, CMake 3.22.1, Rust estável via `rustup`, Bash, `curl` e `tar`. Defina `ANDROID_HOME` e, se houver várias versões do NDK, `ANDROID_NDK_HOME`. A compilação de referência usou o JDK 21 e o NDK 28.2.13676358.
 
