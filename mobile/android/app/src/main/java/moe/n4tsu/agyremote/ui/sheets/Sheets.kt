@@ -529,6 +529,31 @@ fun AddSheet(
                             hideThenTool?.invoke(run) ?: run()
                         }
                         Spacer(Modifier.height(8.dp))
+                        val dotRepo = remember(context) { moe.n4tsu.agyremote.dots.DotRepository.getInstance(context) }
+                        val dotProf by dotRepo.profile.collectAsState()
+                        val acctAvatar by vm.appSettings.userAvatarPath.collectAsState()
+                        val dotName = remember(dotProf.customName, vm.userDisplayName) { dotRepo.effectiveName(vm.userDisplayName) }
+                        val dotAvatar = remember(dotProf.customAvatarPath, acctAvatar) { dotRepo.effectiveAvatarPath(acctAvatar) }
+                        Row(
+                            Modifier.fillMaxWidth().background(SheetColors.card, RoundedCornerShape(16.dp))
+                                .plainClickable { openAfterHide("dots") }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            moe.n4tsu.agyremote.ui.dots.DotAvatar(
+                                avatarPath = dotAvatar,
+                                displayName = dotName,
+                                size = 36.dp,
+                                revealKey = "add-sheet-dot",
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.tool_dots), style = AppType.sans(16.5f, FontWeight.Medium, c.onSurface))
+                                Text("$dotName · ${stringResource(R.string.dots_subtitle)}", style = AppType.sans(13f, color = c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = c.onSurfaceMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         ToolRow(Icons.Outlined.Mic, c.connectedGreen, stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { openAfterHide("voice") }
                         Spacer(Modifier.height(8.dp))
                         TileGrid(listOf(
@@ -754,11 +779,33 @@ fun ComputerPickerSheet(
                 var choosingEngine by remember { mutableStateOf(false) }
                 val localReady = remember(selectedEngine) { vm.isLocalRuntimeReady }
                 val localEngine = selectedEngine.displayName
+                val accountShortName = remember(vm.userDisplayName) {
+                    moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+                }
+                val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
+                val useAccountIdentity = !accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank()
+                val localDisplayTitle = if (useAccountIdentity) {
+                    accountShortName ?: stringResource(R.string.local_device_name)
+                } else {
+                    stringResource(R.string.local_device_name)
+                }
                 Group(buildList {
                     add {
                         SheetRow(
-                            title = stringResource(R.string.local_device_name),
-                            icon = Icons.Outlined.Smartphone,
+                            title = localDisplayTitle,
+                            icon = if (useAccountIdentity) null else Icons.Outlined.Smartphone,
+                            leading = if (useAccountIdentity) {
+                                {
+                                    moe.n4tsu.agyremote.ui.components.AccountAvatar(
+                                        avatarPath = accountAvatarPath,
+                                        displayName = localDisplayTitle,
+                                        size = 28.dp,
+                                        ringColor = if (vm.isLocalSelected) c.connectedGreen else c.onSurfaceMuted.copy(alpha = 0.5f),
+                                        ringWidth = 1.5.dp,
+                                        ringInset = 1.dp,
+                                    )
+                                }
+                            } else null,
                             value = if (localReady) localEngine else stringResource(R.string.local_setup_needed),
                             titleColor = if (vm.isLocalSelected) c.primary else c.onSurface,
                             chevron = true,
@@ -880,12 +927,29 @@ private fun HostRow(vm: WorkspaceViewModel, d: moe.n4tsu.agyremote.state.PairedD
     val rt = vm.runtime(d.id)
     val online = rt.status == DeviceStatus.CONNECTED
     val dot = when (rt.status) { DeviceStatus.CONNECTED -> c.connectedGreen; DeviceStatus.STANDBY -> c.warningAmber; DeviceStatus.OFFLINE -> c.onSurfaceMuted }
+    val accountShortName = remember(vm.userDisplayName) {
+        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+    }
+    val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
+    val useAccountCard = d.isLocal && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())
+    val displayTitle = if (useAccountCard) (accountShortName ?: d.name) else d.name
     Row(Modifier.fillMaxWidth().plainClickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(moe.n4tsu.agyremote.ui.components.deviceIcon(d.hardwareModel), null, Modifier.width(32.dp).size(22.dp), tint = if (current) c.primary else c.onSurfaceVariant)
+        if (useAccountCard) {
+            moe.n4tsu.agyremote.ui.components.AccountAvatar(
+                avatarPath = accountAvatarPath,
+                displayName = displayTitle,
+                size = 32.dp,
+                ringColor = dot,
+                ringWidth = 1.6.dp,
+                ringInset = 1.dp,
+            )
+        } else {
+            Icon(moe.n4tsu.agyremote.ui.components.deviceIcon(d.hardwareModel), null, Modifier.width(32.dp).size(22.dp), tint = if (current) c.primary else c.onSurfaceVariant)
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    d.name,
+                    displayTitle,
                     style = AppType.sans(16f, FontWeight.SemiBold, c.onSurface),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

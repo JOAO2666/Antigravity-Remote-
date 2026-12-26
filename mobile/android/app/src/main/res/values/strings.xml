@@ -128,4 +128,6 @@
     <string name="about_origin">Why we built AGY</string>
     <string name="about_projects">Projects on GitHub</string>
     <string name="about_story">When a task was running in Antigravity on a computer, we wanted an Android app to follow the work, review changes and reply away from the desk. That is how AGY began.\n\nToday you can pair a computer or run a Linux environment right on your phone. Chat, voice, files and terminal stay together.</string>
+    <string name="tool_dots">Dots</string>
+    <string name="dots_subtitle">24h continuous agent</string>
 </resources>

@@ -109,9 +109,12 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     private val ttsPlayer by lazy { StreamingTtsPlayer(app) }
     var localSetupRequested by mutableStateOf(false); private set
     var localAuthRequested by mutableStateOf(false); private set
+    var dotsOpenRequested by mutableStateOf(false); private set
     fun requestLocalSetup() { localSetupRequested = true }
     fun consumeLocalSetupRequest() { localSetupRequested = false }
     fun consumeLocalAuthRequest() { localAuthRequested = false }
+    fun requestOpenDots() { dotsOpenRequested = true }
+    fun consumeOpenDotsRequest() { dotsOpenRequested = false }
     var userDisplayName by mutableStateOf(appSettings.userDisplayName.value); private set
     var homePromptIndex by mutableStateOf(advanceHomePromptIndex()); private set
     private fun advanceHomePromptIndex(): Int {
@@ -136,7 +139,7 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                     com.androidworkspace.runtime.AuthManager(ctx).hasSavedCredentials(home)
                 }.getOrDefault(false)
             }
-            val allowNet = forceNetwork || (hasCreds && userDisplayName.isNullOrBlank())
+            val allowNet = forceNetwork || (hasCreds && (userDisplayName.isNullOrBlank() || appSettings.userAvatarPath.value.isNullOrBlank()))
             val profile = runCatching {
                 com.androidworkspace.runtime.AccountProfileResolver.resolve(ctx, allowNetwork = allowNet)
             }.getOrNull()
@@ -2244,6 +2247,27 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         val owner = turns.values.firstOrNull { it.cacheKey == key }
         owner?.let { o -> agentOf(o)?.let { o.status = StatusText.live(it) } }
         val target = device(owner?.deviceId) ?: key?.let { deviceForChat(it) } ?: targetDevice ?: return
+        val effect = approval.choices.firstOrNull { it.id == choice }?.effect
+        val status = when {
+            effect == "allow_always" || choice.equals("allow_always", true) -> moe.n4tsu.agyremote.dots.DotApprovalStatus.ALWAYS_ALLOWED
+            effect?.startsWith("allow") == true || choice.equals("allow", true) -> moe.n4tsu.agyremote.dots.DotApprovalStatus.ALLOWED_ONCE
+            else -> moe.n4tsu.agyremote.dots.DotApprovalStatus.DENIED
+        }
+        runCatching {
+            val detail = approval.command?.takeIf { it.isNotBlank() }
+                ?: approval.path?.takeIf { it.isNotBlank() }
+                ?: approval.what
+            moe.n4tsu.agyremote.dots.DotRepository.getInstance(ctx).recordApproval(
+                moe.n4tsu.agyremote.dots.DotApprovalEntry(
+                    title = approval.title.ifBlank { approval.what },
+                    detail = detail,
+                    status = status,
+                    source = if (target.isLocal) "local" else "remote",
+                    pendingApprovalId = approval.id,
+                    hostId = target.id,
+                ),
+            )
+        }
         viewModelScope.launch {
             val r = client(target).answer(approval.id, choice)
             if (r is Result.Err && r.error.code == "not_found") markApprovalStale(approval.id)

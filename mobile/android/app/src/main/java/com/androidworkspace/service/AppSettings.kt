@@ -204,6 +204,12 @@ class AppSettings(private val context: Context) {
     )
     val isUserDisplayNameManual: StateFlow<Boolean> = _isUserDisplayNameManual.asStateFlow()
 
+    private val _userAvatarPath = MutableStateFlow(
+        prefs.getString(KEY_USER_AVATAR_PATH, null)?.trim()?.ifBlank { null }
+            ?.takeIf { File(it).isFile }
+    )
+    val userAvatarPath: StateFlow<String?> = _userAvatarPath.asStateFlow()
+
     fun setModel(model: String) {
         val old = _selectedModel.value
         prefs.edit().putString(KEY_MODEL, model).apply()
@@ -461,15 +467,28 @@ class AppSettings(private val context: Context) {
         _userDisplayName.value = cleanName
     }
 
+    fun setUserAvatarPath(path: String?) {
+        val cleanPath = path?.trim()?.ifBlank { null }?.takeIf { File(it).isFile }
+        prefs.edit().apply {
+            if (cleanPath != null) putString(KEY_USER_AVATAR_PATH, cleanPath) else remove(KEY_USER_AVATAR_PATH)
+        }.apply()
+        _userAvatarPath.value = cleanPath
+    }
+
     fun clearUserAccountProfile() {
+        _userAvatarPath.value?.let { old ->
+            runCatching { File(old).delete() }
+        }
         prefs.edit()
             .remove(KEY_USER_DISPLAY_NAME)
             .remove(KEY_USER_ACCOUNT_EMAIL)
             .remove(KEY_USER_DISPLAY_NAME_MANUAL)
+            .remove(KEY_USER_AVATAR_PATH)
             .apply()
         _isUserDisplayNameManual.value = false
         _userDisplayName.value = null
         _userAccountEmail.value = null
+        _userAvatarPath.value = null
     }
 
     fun modelForEngine(engine: EngineType): String = when (engine) {
@@ -527,6 +546,7 @@ class AppSettings(private val context: Context) {
         private const val KEY_USER_DISPLAY_NAME = "pref_user_display_name"
         private const val KEY_USER_ACCOUNT_EMAIL = "pref_user_account_email"
         private const val KEY_USER_DISPLAY_NAME_MANUAL = "pref_user_display_name_manual"
+        private const val KEY_USER_AVATAR_PATH = "pref_user_avatar_path"
 
         const val DEFAULT_MODEL = "gemini-4-hydrogen-high"
         const val DEFAULT_EFFORT = "high"

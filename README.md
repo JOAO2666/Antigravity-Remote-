@@ -3,7 +3,7 @@
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
 ![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.9%20%C2%B7%2014-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.3.10%20%C2%B7%2017-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
@@ -15,6 +15,15 @@
 | No computador | Inicie o [conector](#pareamento-com-o-computador), gere o código de pareamento e confirme a conexão. Escolha a pasta do projeto no menu lateral. |
 
 O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
+
+## O que mudou no Android 1.3.10
+
+- **Dots (agente pessoal contínuo 24h):** acessível em **Ferramentas → Dots** e no menu **+**. Abre com transição da esquerda para a direita, animação de revelação do avatar no estilo Muse, fundo aurora animado (AGSL no Android 13+) que se move enquanto pensa e para assim que entrega a resposta, chat infinito em JSONL e o mesmo compositor Liquid Glass da conversa principal.
+- **Identidade independente da conta:** por padrão, o Dot herda a foto e o nome da sua conta Antigravity/Google. Toque no avatar para abrir o painel de 5 abas (Tarefas & Atividades, Aprovações, Terminal/PC, SOUL & MEMORY e Email) ou pressione e segure para editar avatar, nome e voz sem alterar sua conta principal.
+- **Execução em segundo plano 24h:** objetivos agendados continuam rodando via WorkManager (com reagendamento automático ao reiniciar o aparelho e notificações diretas para o Dot).
+- **Terminal local ou Tela do PC:** no modo local, a aba de controle abre o terminal PTY. No modo pareado com o computador, abre o painel remoto P2P com atalho opcional para VNC/RDP externo.
+- **Foto e nome da conta no app:** **Ferramentas**, o rodapé do menu lateral, o seletor de dispositivos e o cartão superior de **Ajustes** substituem **Este Dispositivo (Local)** pela foto e nome curto da conta conectada.
+- **Enxame em Liquid Glass (pt-BR):** o painel **Swarm** e as notificações de sessão foram padronizados com o visual verde Liquid Glass e o nome **AGY**.
 
 ## O que mudou no Android 1.3.9
 

@@ -19,7 +19,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +31,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +50,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -62,28 +61,16 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,7 +84,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -107,11 +96,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import moe.n4tsu.agyremote.R
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -119,20 +106,30 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.androidworkspace.ui.theme.LocalReducedMotion
 import androidx.compose.ui.unit.sp
 import com.androidworkspace.model.SwarmBoardMessage
 import com.androidworkspace.model.SwarmSession
 import com.androidworkspace.model.SwarmWorker
 import com.androidworkspace.model.SwarmWorkerState
+import com.androidworkspace.ui.i18n.t
 import com.androidworkspace.ui.theme.AgyMotion
-import com.androidworkspace.ui.theme.LocalIsDarkTheme
 import com.androidworkspace.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import moe.n4tsu.agyremote.R
+import moe.n4tsu.agyremote.ui.components.GlassCircleButton
+import moe.n4tsu.agyremote.ui.components.GlassPillButton
+import moe.n4tsu.agyremote.ui.components.GlassToolModalSheet
+import moe.n4tsu.agyremote.ui.components.glassBorderColor
+import moe.n4tsu.agyremote.ui.components.glassCardColor
+import moe.n4tsu.agyremote.ui.components.liquidSquish
+import moe.n4tsu.agyremote.ui.components.plainClickable
+import moe.n4tsu.agyremote.ui.theme.AppType
+import moe.n4tsu.agyremote.ui.theme.Brand
+import moe.n4tsu.agyremote.ui.theme.LocalAppColors
 
 /**
- * Material Design 3 Modal Bottom Sheet displaying the collaborative native swarm:
+ * AGY Liquid Glass modal bottom sheet displaying the collaborative native swarm:
  * Team Roster with real-time worker states, goal overview, and shared message board timeline.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -148,6 +145,7 @@ fun SwarmOverviewSheet(
     isOffline: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val c = LocalAppColors.current
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(initialTabIndex.coerceIn(0, 1)) }
     var lastAppliedInitialTab by rememberSaveable { mutableIntStateOf(-1) }
     LaunchedEffect(initialTabIndex) {
@@ -206,7 +204,10 @@ fun SwarmOverviewSheet(
         }
     }
 
-    val tabTitles = listOf("Team Roster (${swarmSession.workers.size})", "Shared Board (${swarmSession.board.size})")
+    val tabTitles = listOf(
+        t("Team (${swarmSession.workers.size})", "Equipe (${swarmSession.workers.size})"),
+        t("Board (${swarmSession.board.size})", "Quadro (${swarmSession.board.size})"),
+    )
     val boardListState = rememberLazyListState()
 
     // Keep Shared Board scrolled to latest updates when viewing near the bottom
@@ -220,14 +221,14 @@ fun SwarmOverviewSheet(
         }
     }
 
-    moe.n4tsu.agyremote.ui.components.GlassToolModalSheet(
+    GlassToolModalSheet(
         onDismiss = onDismissRequest,
         sheetState = sheetState,
     ) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
+                .fillMaxHeight(0.86f)
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Horizontal)
@@ -257,128 +258,180 @@ fun SwarmOverviewSheet(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp),
+                        .padding(end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val iconShape = RoundedCornerShape(12.dp)
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(40.dp)
+                            .clip(iconShape)
                             .background(
-                                if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
-                                else MaterialTheme.colorScheme.primary
+                                Brush.linearGradient(
+                                    if (c.isDark) listOf(Color(0xFF0E2A1E), Color(0xFF081912))
+                                    else listOf(Color(0xFFE6F8EF), Color(0xFFD2F3E4))
+                                )
                             )
                             .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                RoundedCornerShape(10.dp)
+                                0.85.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        c.connectedGreen.copy(alpha = 0.5f),
+                                        glassBorderColor(),
+                                    )
+                                ),
+                                iconShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_agya_logo),
-                            contentDescription = "Android Workspace",
+                            contentDescription = "AGY",
                             modifier = Modifier.size(26.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
+                        val cleanTitle = swarmSession.title
+                            .replace("Android Workspace", "AGY")
+                            .trim()
+                            .ifEmpty { t("AGY Swarm", "Enxame do AGY") }
                         Text(
-                            text = swarmSession.title.ifEmpty { "Android Workspace Swarm" },
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = cleanTitle,
+                            style = AppType.sans(17f, FontWeight.Bold, c.onSurface),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         val activeCount = swarmSession.activeWorkerCount
                         val statusLabel = when {
-                            activeCount > 0 -> "$activeCount active agent${if (activeCount == 1) "" else "s"}"
-                            swarmSession.workers.isNotEmpty() -> "${swarmSession.workers.size} agent${if (swarmSession.workers.size == 1) "" else "s"} ready"
-                            else -> "Multi-agent orchestration"
+                            activeCount > 0 -> t(
+                                "$activeCount active agent${if (activeCount == 1) "" else "s"}",
+                                "$activeCount agente${if (activeCount == 1) "" else "s"} ativo${if (activeCount == 1) "" else "s"}"
+                            )
+                            swarmSession.workers.isNotEmpty() -> t(
+                                "${swarmSession.workers.size} agent${if (swarmSession.workers.size == 1) "" else "s"} ready",
+                                "${swarmSession.workers.size} agente${if (swarmSession.workers.size == 1) "" else "s"} pronto${if (swarmSession.workers.size == 1) "" else "s"}"
+                            )
+                            else -> t("Multi-agent orchestration", "Orquestração multiagente")
                         }
                         Text(
                             text = statusLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (activeCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                IconButton(onClick = dismissSheet) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close sheet",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Swarm Goal Card
-            if (swarmSession.goalLine.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "OBJECTIVE",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = swarmSession.goalLine,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 3,
+                            style = AppType.sans(
+                                12f,
+                                weight = if (activeCount > 0) FontWeight.Medium else FontWeight.Normal,
+                                color = if (activeCount > 0) c.connectedGreen else c.onSurfaceVariant
+                            ),
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                GlassCircleButton(
+                    size = 38.dp,
+                    onClick = dismissSheet,
+                    contentDescription = t("Close sheet", "Fechar painel"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = null,
+                        tint = c.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
-            // Material 3 Primary Tab Row
-            PrimaryTabRow(
-                selectedTabIndex = selectedTabIndex,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            // Swarm Goal Card (Liquid Glass)
+            if (swarmSession.goalLine.isNotBlank()) {
+                val goalShape = RoundedCornerShape(18.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clip(goalShape)
+                        .background(glassCardColor(if (c.isDark) 0.56f else 0.72f), goalShape)
+                        .border(
+                            0.75.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    c.connectedGreen.copy(alpha = 0.42f),
+                                    glassBorderColor(),
+                                )
+                            ),
+                            goalShape
+                        )
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = t("OBJECTIVE", "OBJETIVO"),
+                        style = AppType.mono(10.5f, FontWeight.Bold, c.connectedGreen),
+                        letterSpacing = 0.6.sp,
+                    )
+                    Text(
+                        text = swarmSession.goalLine,
+                        style = AppType.sans(13f, color = c.onSurface),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // AGY Green Capsule Pill Tabs
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(CircleShape)
+                    .background(c.onSurface.copy(alpha = if (c.isDark) 0.08f else 0.06f), CircleShape)
+                    .border(0.75.dp, glassBorderColor(), CircleShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 tabTitles.forEachIndexed { index, title ->
                     val isSelected = selectedTabIndex == index
-                    Tab(
-                        selected = isSelected,
-                        onClick = { selectedTabIndex = index },
-                        text = {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp)
+                            .liquidSquish()
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelected) {
+                                    Brush.linearGradient(
+                                        if (c.isDark) listOf(c.connectedGreen.copy(alpha = 0.28f), Color(0xFF0E3929).copy(alpha = 0.85f))
+                                        else listOf(Color(0xFFD1FAE5), Color(0xFFCCFBF1))
+                                    )
+                                } else {
+                                    SolidColor(Color.Transparent)
+                                },
+                                CircleShape,
                             )
-                        },
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                            .border(
+                                0.75.dp,
+                                if (isSelected) c.connectedGreen.copy(alpha = 0.5f) else Color.Transparent,
+                                CircleShape,
+                            )
+                            .plainClickable(role = Role.Tab) { selectedTabIndex = index }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = title,
+                            style = AppType.sans(
+                                13.5f,
+                                if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                if (isSelected) (if (c.isDark) Brand.mint else Color(0xFF065F46)) else c.onSurfaceVariant,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Animated Tab Content with Silky Transitions
+            // Animated Tab Content
             val swarmReducedMotion = LocalReducedMotion.current
             val subtleFadeSpec = AgyMotion.subtleFadeSpec()
             val tabSlideSpec = AgyMotion.spatialDefaultSpec<IntOffset>(swarmReducedMotion)
@@ -402,7 +455,6 @@ fun SwarmOverviewSheet(
             ) { tabIndex ->
                 when (tabIndex) {
                     0 -> {
-                        // Roster View
                         if (swarmSession.workers.isEmpty()) {
                             Box(
                                 modifier = Modifier
@@ -415,32 +467,31 @@ fun SwarmOverviewSheet(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    val emptyShape = RoundedCornerShape(18.dp)
                                     Box(
                                         modifier = Modifier
-                                            .size(56.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(
-                                                if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceContainerLowest
-                                                else MaterialTheme.colorScheme.primary
-                                            ),
+                                            .size(58.dp)
+                                            .clip(emptyShape)
+                                            .background(glassCardColor(if (c.isDark) 0.6f else 0.78f), emptyShape)
+                                            .border(0.75.dp, c.connectedGreen.copy(alpha = 0.35f), emptyShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Image(
                                             painter = painterResource(id = R.drawable.ic_agya_logo),
-                                            contentDescription = "Android Workspace",
-                                            modifier = Modifier.size(40.dp)
+                                            contentDescription = "AGY",
+                                            modifier = Modifier.size(38.dp)
                                         )
                                     }
                                     Text(
-                                        text = "No active swarm workers yet",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = t("No active swarm workers yet", "Nenhum agente ativo ainda"),
+                                        style = AppType.sans(15f, FontWeight.SemiBold, c.onSurface)
                                     )
                                     Text(
-                                        text = "Use /teamwork or /swarm to recruit a team of autonomous agents for parallel tasks.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = t(
+                                            "Use /teamwork or /swarm to recruit a team of autonomous agents for parallel tasks.",
+                                            "Use /teamwork ou /swarm para recrutar uma equipe de agentes autônomos em tarefas paralelas."
+                                        ),
+                                        style = AppType.sans(13f, color = c.onSurfaceVariant),
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -451,7 +502,7 @@ fun SwarmOverviewSheet(
                                     .fillMaxWidth()
                                     .fillMaxHeight(),
                                 contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 itemsIndexed(
                                     items = swarmSession.workers,
@@ -470,7 +521,6 @@ fun SwarmOverviewSheet(
                         }
                     }
                     1 -> {
-                        // Shared Board Feed View
                         if (swarmSession.board.isEmpty()) {
                             Box(
                                 modifier = Modifier
@@ -486,19 +536,19 @@ fun SwarmOverviewSheet(
                                     Icon(
                                         imageVector = Icons.Default.Forum,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                        tint = c.connectedGreen.copy(alpha = 0.55f),
                                         modifier = Modifier.size(44.dp)
                                     )
                                     Text(
-                                        text = "Shared board is empty",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = t("Shared board is empty", "O quadro compartilhado está vazio"),
+                                        style = AppType.sans(15f, FontWeight.SemiBold, c.onSurface)
                                     )
                                     Text(
-                                        text = "Collaborative messages and briefs posted by swarm agents will appear here in real time.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = t(
+                                            "Collaborative messages and briefs posted by swarm agents will appear here in real time.",
+                                            "Mensagens e instruções compartilhadas entre os agentes aparecerão aqui em tempo real."
+                                        ),
+                                        style = AppType.sans(13f, color = c.onSurfaceVariant),
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -510,7 +560,7 @@ fun SwarmOverviewSheet(
                                     .fillMaxWidth()
                                     .fillMaxHeight(),
                                 contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 itemsIndexed(
                                     items = swarmSession.board,
@@ -537,6 +587,7 @@ fun SwarmWorkerCard(
     isOffline: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val c = LocalAppColors.current
     val context = LocalContext.current
     var lastSteerTimestamp by remember(worker.name) { mutableLongStateOf(0L) }
     var lastCancelTimestamp by remember(worker.name) { mutableLongStateOf(0L) }
@@ -548,13 +599,24 @@ fun SwarmWorkerCard(
     val canControl = worker.state == SwarmWorkerState.WORKING || worker.state == SwarmWorkerState.WAITING
     val dispatchBlocked = isOffline || isGenerating || isSubagentWorker || worker.name.isBlank()
 
+    val cancelRequestedMsg = t("Cancel requested for @${worker.name}", "Cancelamento solicitado para @${worker.name}")
+    val pingSentMsg = t("Ping sent to @${worker.name}", "Aviso enviado para @${worker.name}")
+    val instructionSentMsg = t("Instruction sent to @${worker.name}", "Instrução enviada para @${worker.name}")
+    val expandedStateLabel = t("Expanded", "Expandido")
+    val collapsedStateLabel = t("Collapsed", "Recolhido")
+
     if (showCancelConfirm && onCancelAgent != null) {
         AlertDialog(
             onDismissRequest = { showCancelConfirm = false },
-            title = { Text("Cancel @${worker.name}?") },
+            containerColor = if (c.isDark) c.surfaceContainerHigh else c.surface,
+            title = { Text(t("Cancel @${worker.name}?", "Cancelar @${worker.name}?"), style = AppType.sans(18f, FontWeight.SemiBold, c.onSurface)) },
             text = {
                 Text(
-                    "This will stop @${worker.name} from continuing its current task. You can re-assign work later if needed."
+                    t(
+                        "This will stop @${worker.name} from continuing its current task. You can re-assign work later if needed.",
+                        "Isso interromperá a tarefa atual de @${worker.name}. Você poderá atribuir novas tarefas depois."
+                    ),
+                    style = AppType.sans(14f, color = c.onSurfaceVariant),
                 )
             },
             confirmButton = {
@@ -565,375 +627,374 @@ fun SwarmWorkerCard(
                         if (!dispatchBlocked && now - lastCancelTimestamp > 3000L) {
                             lastCancelTimestamp = now
                             onCancelAgent(worker.name)
-                            Toast.makeText(context, "Cancel requested for @${worker.name}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                cancelRequestedMsg,
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 ) {
-                    Text("Cancel agent", color = MaterialTheme.colorScheme.error)
+                    Text(t("Cancel agent", "Cancelar agente"), color = c.errorRed, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCancelConfirm = false }) {
-                    Text("Keep running")
+                    Text(t("Keep running", "Continuar"), color = c.connectedGreen)
                 }
             }
         )
     }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            1.dp,
-            if (worker.state == SwarmWorkerState.FAILED) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-        ),
+    val cardShape = RoundedCornerShape(20.dp)
+    val rimBrush = Brush.linearGradient(
+        if (worker.state == SwarmWorkerState.FAILED) {
+            listOf(c.errorRed.copy(alpha = 0.55f), c.errorRed.copy(alpha = 0.22f))
+        } else {
+            listOf(Color.White.copy(alpha = if (c.isDark) 0.16f else 0.7f), glassBorderColor())
+        }
+    )
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(AgyMotion.cardMorphIntSize())
+            .clip(cardShape)
+            .background(glassCardColor(if (c.isDark) 0.54f else 0.74f), cardShape)
+            .border(0.75.dp, rimBrush, cardShape)
+            .padding(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
+        // Header Row: Avatar, Name, Role, Model & State Chip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Header Row: Avatar, Name, Role, Model & State Chip
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(c.connectedGreen.copy(alpha = if (c.isDark) 0.18f else 0.14f))
+                        .border(0.65.dp, c.connectedGreen.copy(alpha = 0.35f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = resolveAgentAvatar(worker.name, worker.role),
+                        contentDescription = null,
+                        tint = if (c.isDark) Brand.mint else Color(0xFF047857),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "@${worker.name}",
+                        style = AppType.sans(14f, FontWeight.Bold, c.onSurface),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textDecoration = if (worker.state == SwarmWorkerState.KILLED) TextDecoration.LineThrough else TextDecoration.None
+                    )
+
+                    val showDistinctRole = worker.role.isNotBlank() && !worker.role.equals(worker.name, ignoreCase = true)
+                    val metaLine = buildString {
+                        if (showDistinctRole) append(worker.role)
+                        if (worker.model.isNotBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append(worker.model)
+                        }
+                    }
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            style = AppType.sans(11.5f, color = c.onSurfaceVariant),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            SwarmStateChip(state = worker.state)
+        }
+
+        // Stalled Worker Detection Alert
+        val isStalled = worker.state == SwarmWorkerState.WORKING && (nowMillis - worker.lastUpdated > 60_000L)
+        if (isStalled) {
+            val alertShape = RoundedCornerShape(12.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .clip(alertShape)
+                    .background(c.warningAmber.copy(alpha = if (c.isDark) 0.16f else 0.14f), alertShape)
+                    .border(0.6.dp, c.warningAmber.copy(alpha = 0.4f), alertShape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = resolveAgentAvatar(worker.name, worker.role),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "@${worker.name}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textDecoration = if (worker.state == SwarmWorkerState.KILLED) TextDecoration.LineThrough else TextDecoration.None
-                        )
-
-                        val showDistinctRole = worker.role.isNotBlank() && !worker.role.equals(worker.name, ignoreCase = true)
-                        val metaLine = buildString {
-                            if (showDistinctRole) append(worker.role)
-                            if (worker.model.isNotBlank()) {
-                                if (isNotEmpty()) append(" • ")
-                                append(worker.model)
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = c.warningAmber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = t("Worker stalled (>60s inactivity)", "Agente parado (>60s sem atividade)"),
+                        style = AppType.sans(11.5f, FontWeight.SemiBold, c.warningAmber),
+                        maxLines = 2,
+                    )
+                }
+                if (onSteerAgent != null) {
+                    GlassPillButton(
+                        text = t("Ping", "Avisar"),
+                        enabled = !dispatchBlocked,
+                        onClick = {
+                            val now = System.currentTimeMillis()
+                            if (!dispatchBlocked && now - lastSteerTimestamp > 3000L) {
+                                lastSteerTimestamp = now
+                                onSteerAgent(worker.name, "Please report your current progress immediately.")
+                                Toast.makeText(
+                                    context,
+                                    pingSentMsg,
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                        }
-                        if (metaLine.isNotBlank()) {
-                            Text(
-                                text = metaLine,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                        },
+                    )
                 }
-
-                SwarmStateChip(state = worker.state)
             }
+        }
 
-            // Stalled Worker Detection Alert (driven by periodic ticker while sheet is open)
-            val isStalled = worker.state == SwarmWorkerState.WORKING && (nowMillis - worker.lastUpdated > 60_000L)
-            if (isStalled) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
+        // Direct Steer & Cancel controls
+        if (canControl && (onSteerAgent != null || onCancelAgent != null)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    if (onSteerAgent != null) {
+                        GlassPillButton(
+                            text = if (showSteerInput) t("Hide", "Ocultar") else t("Steer", "Orientar"),
+                            enabled = !dispatchBlocked,
+                            onClick = { showSteerInput = !showSteerInput },
+                        )
+                    }
+                    if (onCancelAgent != null) {
+                        TextButton(
+                            onClick = {
+                                val now = System.currentTimeMillis()
+                                if (!dispatchBlocked && now - lastCancelTimestamp > 3000L) {
+                                    showCancelConfirm = true
+                                }
+                            },
+                            enabled = !dispatchBlocked,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(14.dp)
-                            )
                             Text(
-                                text = "Worker stalled (>60s inactivity)",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                        if (onSteerAgent != null) {
-                            AssistChip(
-                                onClick = {
-                                    val now = System.currentTimeMillis()
-                                    if (!dispatchBlocked && now - lastSteerTimestamp > 3000L) {
-                                        lastSteerTimestamp = now
-                                        onSteerAgent(worker.name, "Please report your current progress immediately.")
-                                        Toast.makeText(context, "Ping sent to @${worker.name}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                enabled = !dispatchBlocked,
-                                label = { Text("Ping", fontSize = 11.sp) },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
+                                text = t("Cancel", "Cancelar"),
+                                style = AppType.sans(
+                                    13f,
+                                    FontWeight.SemiBold,
+                                    if (dispatchBlocked) c.onSurfaceVariant.copy(alpha = 0.5f) else c.errorRed,
                                 ),
-                                modifier = Modifier.minimumInteractiveComponentSize()
                             )
                         }
                     }
                 }
-            }
 
-            // Direct Steer & Cancel controls on active/waiting workers
-            if (canControl && (onSteerAgent != null || onCancelAgent != null)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                if (isOffline) {
+                    Text(
+                        text = t("Offline — reconnect to steer or cancel agents", "Offline — reconecte para orientar ou cancelar agentes"),
+                        style = AppType.sans(11.5f, color = c.errorRed),
+                    )
+                } else if (isGenerating) {
+                    Text(
+                        text = t("Wait for current response to finish before steering or cancelling", "Aguarde a resposta atual terminar para orientar ou cancelar"),
+                        style = AppType.sans(11.5f, color = c.onSurfaceVariant),
+                    )
+                } else if (isSubagentWorker) {
+                    Text(
+                        text = t("Subagent worker — steer and cancel require a native /swarm roster member", "Subagente — orientar e cancelar requer um membro nativo de /swarm"),
+                        style = AppType.sans(11.5f, color = c.onSurfaceVariant),
+                    )
+                }
+
+                AnimatedVisibility(visible = showSteerInput && !isSubagentWorker && onSteerAgent != null) {
+                    val sendSteerInstruction: () -> Unit = {
+                        val now = System.currentTimeMillis()
+                        if (!dispatchBlocked && now - lastSteerTimestamp > 3000L) {
+                            lastSteerTimestamp = now
+                            val msg = steerInstruction.trim()
+                                .ifBlank { "Please report your current progress immediately." }
+                            onSteerAgent?.invoke(worker.name, msg)
+                            steerInstruction = ""
+                            showSteerInput = false
+                            Toast.makeText(
+                                context,
+                                instructionSentMsg,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (onSteerAgent != null) {
-                            OutlinedButton(
-                                onClick = { showSteerInput = !showSteerInput },
-                                enabled = !dispatchBlocked,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Text(
-                                    text = if (showSteerInput) "Hide Steer" else "Steer",
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                        if (onCancelAgent != null) {
-                            TextButton(
-                                onClick = {
-                                    val now = System.currentTimeMillis()
-                                    if (!dispatchBlocked && now - lastCancelTimestamp > 3000L) {
-                                        showCancelConfirm = true
-                                    }
-                                },
-                                enabled = !dispatchBlocked,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Text(
-                                    text = "Cancel",
-                                    fontSize = 12.sp,
-                                    color = if (dispatchBlocked) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (isOffline) {
-                        Text(
-                            text = "Offline — reconnect to steer or cancel agents",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    } else if (isGenerating) {
-                        Text(
-                            text = "Wait for current response to finish before steering or cancelling",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else if (isSubagentWorker) {
-                        Text(
-                            text = "Subagent worker — steer and cancel require a native /swarm roster member",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    AnimatedVisibility(visible = showSteerInput && !isSubagentWorker && onSteerAgent != null) {
-                        val sendSteerInstruction: () -> Unit = {
-                            val now = System.currentTimeMillis()
-                            if (!dispatchBlocked && now - lastSteerTimestamp > 3000L) {
-                                lastSteerTimestamp = now
-                                val msg = steerInstruction.trim()
-                                    .ifBlank { "Please report your current progress immediately." }
-                                onSteerAgent?.invoke(worker.name, msg)
-                                steerInstruction = ""
-                                showSteerInput = false
-                                Toast.makeText(context, "Instruction sent to @${worker.name}", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.onSurface.copy(alpha = if (c.isDark) 0.08f else 0.05f))
+                                .border(0.65.dp, glassBorderColor(), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.CenterStart,
                         ) {
-                            OutlinedTextField(
+                            if (steerInstruction.isEmpty()) {
+                                Text(
+                                    text = t("Optional instruction (default: ping)", "Instrução opcional (padrão: status)"),
+                                    style = AppType.sans(12.5f, color = c.onSurfaceMuted),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
                                 value = steerInstruction,
                                 onValueChange = { steerInstruction = it },
-                                placeholder = {
-                                    Text(
-                                        text = "Optional instruction (default: progress ping)",
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
                                 singleLine = true,
                                 enabled = !dispatchBlocked,
+                                textStyle = AppType.sans(13f, color = c.onSurface),
+                                cursorBrush = SolidColor(c.connectedGreen),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = { sendSteerInstruction() }),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedButton(
-                                onClick = sendSteerInstruction,
-                                enabled = !dispatchBlocked,
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Text("Send", fontSize = 12.sp)
-                            }
                         }
-                    }
-                }
-            }
-
-            // Ongoing Task & Live Progress (Replaces static role overview)
-            val currentTask = worker.currentTask.ifBlank { worker.brief }
-            if (currentTask.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        Text(
-                            text = "ONGOING TASK & PROGRESS",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            letterSpacing = 0.5.sp
-                        )
-                        Text(
-                            text = currentTask,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = 2.dp)
+                        GlassPillButton(
+                            text = t("Send", "Enviar"),
+                            filled = true,
+                            enabled = !dispatchBlocked,
+                            onClick = sendSteerInstruction,
                         )
                     }
                 }
             }
+        }
 
-            // Expandable Thinking Process Accordion
-            if (worker.thinking.isNotBlank()) {
-                var isThinkingExpanded by rememberSaveable(worker.name) { mutableStateOf(false) }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        // Ongoing Task & Live Progress
+        val currentTask = worker.currentTask.ifBlank { worker.brief }
+        if (currentTask.isNotBlank()) {
+            val taskShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .clip(taskShape)
+                    .background(c.onSurface.copy(alpha = if (c.isDark) 0.06f else 0.04f), taskShape)
+                    .border(0.55.dp, glassBorderColor(), taskShape)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = t("ONGOING TASK", "TAREFA EM ANDAMENTO"),
+                    style = AppType.mono(10f, FontWeight.Bold, c.connectedGreen),
+                    letterSpacing = 0.6.sp
+                )
+                Text(
+                    text = currentTask,
+                    style = AppType.sans(12.5f, color = c.onSurface),
+                )
+            }
+        }
+
+        // Expandable Thinking Process Accordion
+        if (worker.thinking.isNotBlank()) {
+            var isThinkingExpanded by rememberSaveable(worker.name) { mutableStateOf(false) }
+            val thinkShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .clip(thinkShape)
+                    .background(c.connectedGreen.copy(alpha = if (c.isDark) 0.08f else 0.06f), thinkShape)
+                    .border(0.6.dp, c.connectedGreen.copy(alpha = 0.25f), thinkShape)
+                    .padding(8.dp)
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClick = { isThinkingExpanded = !isThinkingExpanded }
+                        )
+                        .semantics {
+                            stateDescription = if (isThinkingExpanded) expandedStateLabel else collapsedStateLabel
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        Row(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Psychology,
+                            contentDescription = null,
+                            tint = c.connectedGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = t("Thinking Process", "Raciocínio"),
+                            style = AppType.sans(12f, FontWeight.SemiBold, c.connectedGreen),
+                        )
+                    }
+                    Icon(
+                        imageVector = if (isThinkingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isThinkingExpanded) t("Collapse", "Recolher") else t("Expand", "Expandir"),
+                        tint = c.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isThinkingExpanded,
+                    enter = expandVertically(AgyMotion.cardMorphIntSize()) + fadeIn(AgyMotion.subtleFadeSpec()),
+                    exit = shrinkVertically(AgyMotion.cardMorphIntSize()) + fadeOut(AgyMotion.subtleFadeSpec())
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = { isThinkingExpanded = !isThinkingExpanded }
-                                )
-                                .semantics {
-                                    stateDescription = if (isThinkingExpanded) "Expanded" else "Collapsed"
-                                }
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .heightIn(max = 240.dp)
+                                .verticalScroll(rememberScrollState())
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Psychology,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Thinking Process",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            Icon(
-                                imageVector = if (isThinkingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (isThinkingExpanded) "Collapse" else "Expand",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                            MarkdownContent(
+                                content = worker.thinking,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        }
-
-                        AnimatedVisibility(
-                            visible = isThinkingExpanded,
-                            enter = expandVertically(AgyMotion.cardMorphIntSize()) + fadeIn(AgyMotion.subtleFadeSpec()),
-                            exit = shrinkVertically(AgyMotion.cardMorphIntSize()) + fadeOut(AgyMotion.subtleFadeSpec())
-                        ) {
-                            Column {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 240.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    MarkdownContent(
-                                        content = worker.thinking,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -947,124 +1008,87 @@ fun SwarmStateChip(
     state: SwarmWorkerState,
     modifier: Modifier = Modifier
 ) {
+    val c = LocalAppColors.current
     val (label, bgColor, textColor) = when (state) {
         SwarmWorkerState.WORKING -> Triple(
-            "working",
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
+            t("working", "ativo"),
+            c.connectedGreen.copy(alpha = if (c.isDark) 0.22f else 0.16f),
+            if (c.isDark) Brand.mint else Color(0xFF047857),
         )
         SwarmWorkerState.COMPLETED -> Triple(
-            "completed",
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
+            t("completed", "concluído"),
+            c.connectedGreen.copy(alpha = if (c.isDark) 0.15f else 0.12f),
+            c.connectedGreen,
         )
         SwarmWorkerState.FAILED -> Triple(
-            "failed",
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer
+            t("failed", "falhou"),
+            c.errorRed.copy(alpha = if (c.isDark) 0.22f else 0.14f),
+            c.errorRed,
         )
         SwarmWorkerState.WAITING -> Triple(
-            "waiting",
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer
+            t("waiting", "aguardando"),
+            c.warningAmber.copy(alpha = if (c.isDark) 0.22f else 0.14f),
+            c.warningAmber,
         )
         SwarmWorkerState.STOPPED -> Triple(
-            "stopped",
-            MaterialTheme.colorScheme.surfaceContainerHighest,
-            MaterialTheme.colorScheme.onSurfaceVariant
+            t("stopped", "parado"),
+            c.onSurface.copy(alpha = if (c.isDark) 0.12f else 0.08f),
+            c.onSurfaceVariant,
         )
         SwarmWorkerState.KILLED -> Triple(
-            "killed",
-            MaterialTheme.colorScheme.surfaceContainerHighest,
-            MaterialTheme.colorScheme.error
+            t("killed", "encerrado"),
+            c.errorRed.copy(alpha = if (c.isDark) 0.14f else 0.10f),
+            c.errorRed,
         )
     }
 
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = bgColor,
+    Row(
         modifier = modifier
+            .clip(CircleShape)
+            .background(bgColor, CircleShape)
+            .border(0.6.dp, textColor.copy(alpha = 0.35f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            when (state) {
-                SwarmWorkerState.WORKING -> {
-                    if (!LocalReducedMotion.current) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "worker_pulse")
-                        val pulseAlpha by infiniteTransition.animateFloat(
-                            initialValue = 0.3f,
-                            targetValue = 1f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(600, easing = FastOutSlowInEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "pulse_alpha"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .graphicsLayer { alpha = pulseAlpha }
-                                .background(textColor, CircleShape)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(textColor, CircleShape)
-                        )
-                    }
-                }
-                SwarmWorkerState.COMPLETED -> {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(11.dp)
+        when (state) {
+            SwarmWorkerState.WORKING -> {
+                if (!LocalReducedMotion.current) {
+                    val infiniteTransition = rememberInfiniteTransition(label = "worker_pulse")
+                    val pulseAlpha by infiniteTransition.animateFloat(
+                        initialValue = 0.3f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "pulse_alpha"
                     )
-                }
-                SwarmWorkerState.WAITING -> {
-                    Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(11.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .graphicsLayer { alpha = pulseAlpha }
+                            .background(textColor, CircleShape)
                     )
-                }
-                SwarmWorkerState.FAILED -> {
-                    Icon(
-                        imageVector = Icons.Default.Error,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-                SwarmWorkerState.STOPPED -> {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-                SwarmWorkerState.KILLED -> {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(11.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(textColor, CircleShape)
                     )
                 }
             }
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = textColor
-            )
+            SwarmWorkerState.COMPLETED -> Icon(Icons.Default.Check, null, tint = textColor, modifier = Modifier.size(11.dp))
+            SwarmWorkerState.WAITING -> Icon(Icons.Default.Schedule, null, tint = textColor, modifier = Modifier.size(11.dp))
+            SwarmWorkerState.FAILED -> Icon(Icons.Default.Error, null, tint = textColor, modifier = Modifier.size(11.dp))
+            SwarmWorkerState.STOPPED -> Icon(Icons.Default.Stop, null, tint = textColor, modifier = Modifier.size(11.dp))
+            SwarmWorkerState.KILLED -> Icon(Icons.Default.Close, null, tint = textColor, modifier = Modifier.size(11.dp))
         }
+        Text(
+            text = label,
+            style = AppType.sans(10.5f, FontWeight.Bold, textColor),
+            maxLines = 1,
+        )
     }
 }
 
@@ -1073,111 +1097,107 @@ fun SwarmBoardPostCard(
     post: SwarmBoardMessage,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (post.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, if (post.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(18.dp)
+    val bg = if (post.isError) {
+        c.errorRed.copy(alpha = if (c.isDark) 0.16f else 0.10f)
+    } else {
+        glassCardColor(if (c.isDark) 0.54f else 0.74f)
+    }
+    val border = if (post.isError) c.errorRed.copy(alpha = 0.45f) else glassBorderColor()
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(AgyMotion.cardMorphIntSize())
+            .clip(shape)
+            .background(bg, shape)
+            .border(0.75.dp, border, shape)
+            .padding(12.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.connectedGreen.copy(alpha = if (c.isDark) 0.2f else 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                    Text(
+                        text = "#${post.seq}",
+                        style = AppType.mono(10f, FontWeight.Bold, if (c.isDark) Brand.mint else Color(0xFF047857)),
+                    )
+                }
+
+                Text(
+                    text = "@${post.sender}",
+                    style = AppType.sans(12.5f, FontWeight.Bold, if (post.isError) c.errorRed else c.onSurface),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                if (post.isThinking) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.connectedGreen.copy(alpha = if (c.isDark) 0.16f else 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Psychology,
+                            contentDescription = null,
+                            tint = c.connectedGreen,
+                            modifier = Modifier.size(11.dp)
+                        )
                         Text(
-                            text = "#${post.seq}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            text = t("THOUGHT", "PENSAMENTO"),
+                            style = AppType.mono(9.5f, FontWeight.Bold, c.connectedGreen),
                         )
                     }
-
-                    Text(
-                        text = "@${post.sender}",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (post.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    if (post.isThinking) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Psychology,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = "THOUGHT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (!post.targetMention.isNullOrBlank()) {
-                    Text(
-                        text = "➔ @${post.targetMention}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (post.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .widthIn(max = 140.dp)
-                            .padding(start = 8.dp)
-                    )
                 }
             }
 
-            if (post.isThinking) {
-                MarkdownContent(
-                    content = post.text,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                )
-            } else {
+            if (!post.targetMention.isNullOrBlank()) {
                 Text(
-                    text = post.text,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = if (post.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 6.dp)
+                    text = "→ @${post.targetMention}",
+                    style = AppType.sans(
+                        11f,
+                        FontWeight.Medium,
+                        if (post.isError) c.errorRed else c.connectedGreen,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 140.dp)
+                        .padding(start = 8.dp)
                 )
             }
+        }
+
+        if (post.isThinking) {
+            MarkdownContent(
+                content = post.text,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            )
+        } else {
+            Text(
+                text = post.text,
+                style = AppType.sans(12.5f, color = if (post.isError) c.errorRed else c.onSurface),
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }

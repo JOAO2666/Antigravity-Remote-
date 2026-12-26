@@ -257,6 +257,7 @@ fun SheetRow(
     chevron: Boolean = false,
     minHeight: Dp = 56.dp,
     onClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
@@ -265,7 +266,8 @@ fun SheetRow(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { IconTile(icon, if (titleColor == c.onSurface) c.onSurface else titleColor); Spacer(Modifier.width(12.dp)) }
+        if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
+        else if (icon != null) { IconTile(icon, if (titleColor == c.onSurface) c.onSurface else titleColor); Spacer(Modifier.width(12.dp)) }
         if (value == null) {
             Text(
                 title,

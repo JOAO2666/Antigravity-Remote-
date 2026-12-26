@@ -197,7 +197,7 @@ class AgySessionService : Service() {
 
         createNotificationChannel()
         startForegroundWithResolvedType(
-            buildForegroundNotification("Android Workspace Runtime Ready", 0),
+            buildForegroundNotification("AGY Runtime Ready", 0),
             includeMicrophone = false
         )
 
@@ -571,7 +571,7 @@ class AgySessionService : Service() {
             activeSessionTags.containsKey("live_voice_session") -> "Live Voice Session Active"
             streamTag != null && count == 1 -> streamTag
             count > 0 -> "$count active session(s) running"
-            else -> "Android Workspace Runtime Ready"
+            else -> "AGY Runtime Ready"
         }
         return buildForegroundNotification(text, count)
     }
@@ -592,7 +592,7 @@ class AgySessionService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Android Workspace")
+            .setContentTitle("AGY")
             .setContentText(contentText)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentIntent(pendingIntent)
@@ -607,7 +607,7 @@ class AgySessionService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Android Workspace Active Sessions",
+                "AGY Active Sessions",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Maintains persistent Antigravity CLI execution in background"

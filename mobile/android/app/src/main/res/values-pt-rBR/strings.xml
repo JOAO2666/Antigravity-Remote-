@@ -117,4 +117,6 @@
     <string name="about_origin">Como nasceu o AGY</string>
     <string name="about_projects">Projetos no GitHub</string>
     <string name="about_story">Quando uma tarefa ficava rodando no Antigravity no computador, fazia falta um app Android para acompanhar o progresso, revisar mudanças e responder longe da mesa. Foi assim que nasceu o AGY.\n\nHoje você pode parear o computador ou rodar um ambiente Linux no próprio celular. O chat, a voz, os arquivos e o terminal ficam no mesmo lugar.</string>
+    <string name="tool_dots">Dots</string>
+    <string name="dots_subtitle">Agente contínuo 24h</string>
 </resources>

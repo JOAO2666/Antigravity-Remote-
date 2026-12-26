@@ -97,6 +97,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(moe.n4tsu.agyremote.push.Notifications.EXTRA_OPEN_DOTS, false)) {
+            intent.removeExtra(moe.n4tsu.agyremote.push.Notifications.EXTRA_OPEN_DOTS)
+            vm.requestOpenDots()
+        }
         if (intent.getBooleanExtra(LiveVoiceRuntimeBridge.EXTRA_EXPAND_LIVE_VOICE, false)) {
             intent.removeExtra(LiveVoiceRuntimeBridge.EXTRA_EXPAND_LIVE_VOICE)
             LiveVoiceRuntimeBridge.requestExpand(this)

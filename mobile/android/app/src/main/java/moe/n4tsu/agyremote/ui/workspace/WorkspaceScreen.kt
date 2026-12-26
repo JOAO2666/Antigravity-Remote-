@@ -173,8 +173,16 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
     var toolScreen by remember { mutableStateOf<LocalToolScreen?>(null) }
     var toolSheet by remember { mutableStateOf<LocalToolSheet?>(null) }
     var liveVoiceSignal by remember { mutableStateOf(0) }
+    var showDots by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.dotsOpenRequested) {
+        if (vm.dotsOpenRequested) {
+            vm.consumeOpenDotsRequest()
+            showDots = true
+        }
+    }
     val openTool: (String) -> Unit = { name ->
         when (name) {
+            "dots" -> showDots = true
             "terminal" -> toolScreen = LocalToolScreen.TERMINAL
             "workspaces" -> toolScreen = LocalToolScreen.WORKSPACES
             "todo" -> toolScreen = LocalToolScreen.TODO
@@ -332,6 +340,19 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
         openLiveVoiceSignal = liveVoiceSignal,
     )
     LocalEngineSwitchingBanner()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = showDots,
+        enter = androidx.compose.animation.slideInHorizontally(tween(340)) { -it } + fadeIn(tween(240)),
+        exit = androidx.compose.animation.slideOutHorizontally(tween(280)) { -it } + fadeOut(tween(200)),
+    ) {
+        moe.n4tsu.agyremote.ui.dots.DotsChatScreen(
+            vm = vm,
+            onClose = { showDots = false },
+            onOpenTerminal = { showDots = false; openTool("terminal") },
+            onOpenPlugins = { showDots = false; openTool("plugins") },
+            onOpenChat = { id -> showDots = false; vm.openChat(id) },
+        )
+    }
     if (vm.showRelayConsent) {
         val ctx = LocalContext.current
         androidx.compose.material3.AlertDialog(

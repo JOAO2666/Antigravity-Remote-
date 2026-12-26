@@ -135,18 +135,35 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 28.dp).navigationBarsPadding()) {
         val d = vm.selectedDevice
         if (d != null) {
+            val accountShortName = remember(vm.userDisplayName) {
+                moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+            }
+            val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
+            val showAccount = d.isLocal && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())
+            val cardTitle = if (showAccount) (accountShortName ?: d.name) else d.name
             Row(
                 Modifier.padding(horizontal = 20.dp).fillMaxWidth().background(SheetColors.card, RoundedCornerShape(24.dp))
                     .plainClickable { go("computer") }.padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 val ring = when (vm.status) { DeviceStatus.CONNECTED -> c.connectedGreen; DeviceStatus.STANDBY -> c.warningAmber; DeviceStatus.OFFLINE -> c.accentRing.copy(alpha = 0.85f) }
-                Box(Modifier.size(52.dp).border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(moe.n4tsu.agyremote.ui.components.deviceIcon(d.hardwareModel), null, Modifier.size(22.dp), tint = c.onSurface)
+                if (showAccount) {
+                    moe.n4tsu.agyremote.ui.components.AccountAvatar(
+                        avatarPath = accountAvatarPath,
+                        displayName = cardTitle,
+                        size = 52.dp,
+                        ringColor = ring,
+                        ringWidth = 2.dp,
+                        ringInset = 1.5.dp,
+                    )
+                } else {
+                    Box(Modifier.size(52.dp).border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(moe.n4tsu.agyremote.ui.components.deviceIcon(d.hardwareModel), null, Modifier.size(22.dp), tint = c.onSurface)
+                    }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(d.name, style = AppType.sans(18f, FontWeight.SemiBold, c.onSurface), maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                        Text(cardTitle, style = AppType.sans(18f, FontWeight.SemiBold, c.onSurface), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (d.isDemo) DemoBadge()
                         if (d.isLocal) LocalBadge()
                     }

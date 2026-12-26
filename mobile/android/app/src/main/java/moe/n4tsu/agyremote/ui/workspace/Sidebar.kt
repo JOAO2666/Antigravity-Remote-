@@ -66,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -293,6 +294,40 @@ fun Sidebar(
                             modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
                         )
                     }
+                    item(key = "tool_dots") {
+                        val ctx = LocalContext.current
+                        val dotRepo = remember(ctx) { moe.n4tsu.agyremote.dots.DotRepository.getInstance(ctx) }
+                        val dotProfile by dotRepo.profile.collectAsState()
+                        val dotThinking by moe.n4tsu.agyremote.dots.DotEngineRunner.isThinking.collectAsState()
+                        val acctAvatar by vm.appSettings.userAvatarPath.collectAsState()
+                        val dotName = remember(dotProfile.customName, vm.userDisplayName) { dotRepo.effectiveName(vm.userDisplayName) }
+                        val dotAvatar = remember(dotProfile.customAvatarPath, acctAvatar) { dotRepo.effectiveAvatarPath(acctAvatar) }
+                        DrawerRow(highlighted = false, onClick = { onClose(); onOpenTool("dots") }) {
+                            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                                moe.n4tsu.agyremote.ui.dots.DotAvatar(
+                                    avatarPath = dotAvatar,
+                                    displayName = dotName,
+                                    size = 24.dp,
+                                    isThinking = dotThinking,
+                                    revealKey = "sidebar-dot",
+                                )
+                            }
+                            Text(
+                                stringResource(R.string.tool_dots),
+                                style = AppType.sidebarItem.copy(color = c.onSurface),
+                                modifier = Modifier.padding(start = 14.dp).weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                dotName,
+                                style = AppType.sans(11.5f, FontWeight.Medium, if (dotThinking) c.connectedGreen else c.onSurfaceVariant),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 112.dp),
+                            )
+                        }
+                    }
                     item(key = "tool_terminal") {
                         DrawerRow(highlighted = false, onClick = { onClose(); onOpenTool("terminal") }) {
                             Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
@@ -471,15 +506,39 @@ private fun SidebarFooter(vm: WorkspaceViewModel, onComputers: () -> Unit, onSet
         status == DeviceStatus.STANDBY -> stringResource(R.string.connecting)
         else -> stringResource(R.string.offline)
     }
+    val accountShortName = remember(vm.userDisplayName) {
+        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+    }
+    val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
+    val useAccountCard = device?.isLocal == true && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())
+    val displayTitle = if (useAccountCard) (accountShortName ?: device?.name.orEmpty()) else device?.name.orEmpty()
+    val ringColor = when (status) {
+        DeviceStatus.CONNECTED -> c.connectedGreen
+        DeviceStatus.STANDBY -> c.warningAmber
+        DeviceStatus.OFFLINE -> c.accentRing.copy(alpha = 0.85f)
+    }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).plainClickable(onClick = onComputers), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            WorkspaceComputerRing(device?.hardwareModel.orEmpty(), status == DeviceStatus.CONNECTED, size = 38.dp, glyph = 15.dp, inset = 1.dp, offlineAlpha = 1f,
-                modifier = Modifier.glass(CircleShape))
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(device?.name.orEmpty(), style = AppType.sans(15f, FontWeight.Medium, c.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (line != null) Text(line, style = AppType.sans(12.5f, color = c.onSurfaceVariant), maxLines = 1)
+            if (useAccountCard) {
+                moe.n4tsu.agyremote.ui.components.AccountAvatar(
+                    avatarPath = accountAvatarPath,
+                    displayName = displayTitle,
+                    size = 38.dp,
+                    ringColor = ringColor,
+                    ringWidth = 1.8.dp,
+                    ringInset = 1.dp,
+                    modifier = Modifier.glass(CircleShape),
+                )
+            } else {
+                WorkspaceComputerRing(device?.hardwareModel.orEmpty(), status == DeviceStatus.CONNECTED, size = 38.dp, glyph = 15.dp, inset = 1.dp, offlineAlpha = 1f,
+                    modifier = Modifier.glass(CircleShape))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(displayTitle, style = AppType.sans(15f, FontWeight.Medium, c.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (line != null) Text(line, style = AppType.sans(12.5f, color = c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        Spacer(Modifier.width(8.dp))
         GlassCircleButton(40.dp, onSettings, contentDescription = stringResource(R.string.settings)) {
             Icon(Icons.Outlined.Settings, null, Modifier.size(21.dp), tint = c.onSurface)
         }

@@ -17,9 +17,11 @@ object Notifications {
     const val CHANNEL_FAILED = "failed"
     const val CHANNEL_APPROVAL = "approval"
     const val CHANNEL_CLI_RELEASED = "cli_released"
+    const val CHANNEL_DOTS = "dots"
     /** Shown only when a notification can't be decrypted (iOS: the relay's "New activity"). */
     const val CHANNEL_OTHER = "other"
     const val TAG_GENERIC = "agy-generic"
+    const val EXTRA_OPEN_DOTS = "openDots"
 
     /** Creates or renames the channels; called at startup so names follow the current language. */
     fun createChannels(context: Context) {
@@ -30,16 +32,34 @@ object Notifications {
             ch(CHANNEL_FAILED, R.string.failed, NotificationManager.IMPORTANCE_DEFAULT),
             ch(CHANNEL_APPROVAL, R.string.needs_approval, NotificationManager.IMPORTANCE_HIGH),
             ch(CHANNEL_CLI_RELEASED, R.string.agy_cli_session_released, NotificationManager.IMPORTANCE_DEFAULT),
+            ch(CHANNEL_DOTS, R.string.tool_dots, NotificationManager.IMPORTANCE_DEFAULT),
             ch(CHANNEL_OTHER, R.string.notifications, NotificationManager.IMPORTANCE_DEFAULT),
         ))
     }
 
-    private fun openIntent(context: Context, sessionId: String?): PendingIntent {
+    private fun openIntent(context: Context, sessionId: String?, openDots: Boolean = false): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (!sessionId.isNullOrEmpty()) intent.putExtra("sessionId", sessionId)
-        return PendingIntent.getActivity(context, (sessionId ?: "").hashCode(), intent,
+        if (openDots) intent.putExtra(EXTRA_OPEN_DOTS, true)
+        val reqCode = if (openDots) "dots:${sessionId.orEmpty()}".hashCode() else (sessionId ?: "").hashCode()
+        return PendingIntent.getActivity(context, reqCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** Posts a local notification when a continuous Dot task completes or needs attention. */
+    fun postDotUpdate(context: Context, tag: String, title: String, body: String, highPriority: Boolean = false) {
+        val b = NotificationCompat.Builder(context, CHANNEL_DOTS)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(openIntent(context, null, openDots = true))
+            .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+        notify(context, "dot-$tag", b)
     }
 
     /** A running local stream has no FCM sender. Avoid duplicate alerts on paired hosts. */

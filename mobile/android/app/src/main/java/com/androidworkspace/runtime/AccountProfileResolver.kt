@@ -13,7 +13,8 @@ import java.util.Locale
 
 data class AccountProfile(
     val displayName: String? = null,
-    val email: String? = null
+    val email: String? = null,
+    val avatarUrl: String? = null
 )
 
 /**
@@ -27,9 +28,10 @@ data class AccountProfile(
 object AccountProfileResolver {
 
     private const val MAX_FILE_BYTES = 256 * 1024L
+    private const val MAX_AVATAR_BYTES = 1024 * 1024
     private const val USERINFO_V3_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
     private const val USERINFO_V2_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
-    private const val DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)"
+    private const val DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)"
     private const val GITHUB_USER_URL = "https://api.github.com/user"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 5_000
@@ -71,55 +73,47 @@ object AccountProfileResolver {
         withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
             val appSettings = AppSettings.getInstance(appCtx)
-            if (appSettings.isUserDisplayNameManual.value && !appSettings.userDisplayName.value.isNullOrBlank()) {
-                return@withContext AccountProfile(appSettings.userDisplayName.value, appSettings.userAccountEmail.value)
-            }
-
             val homeDir = File(appCtx.filesDir, "home")
             val extraDirs = listOf(File(appCtx.filesDir, "alpine/root"))
             val roots = uniqueRoots(homeDir, extraDirs)
 
+            if (appSettings.isUserDisplayNameManual.value && !appSettings.userDisplayName.value.isNullOrBlank()) {
+                if (allowNetwork && appSettings.userAvatarPath.value.isNullOrBlank()) {
+                    val fileAvatar = resolveFromFiles(homeDir, extraDirs)?.avatarUrl
+                    val avatarUrl = fileAvatar ?: lookupRemoteProfile(homeDir, extraDirs, roots)?.avatarUrl
+                    if (!avatarUrl.isNullOrBlank()) {
+                        downloadAndCacheAvatar(appCtx, avatarUrl)?.let { appSettings.setUserAvatarPath(it) }
+                    }
+                    return@withContext AccountProfile(appSettings.userDisplayName.value, appSettings.userAccountEmail.value, avatarUrl)
+                }
+                return@withContext AccountProfile(appSettings.userDisplayName.value, appSettings.userAccountEmail.value)
+            }
+
             val fromFiles = resolveFromFiles(homeDir, extraDirs)
             val fileDisplayName = fromFiles?.displayName?.trim()?.ifBlank { null }
             val fileEmail = fromFiles?.email?.trim()?.ifBlank { null }
+            var resolvedAvatarUrl = fromFiles?.avatarUrl?.trim()?.ifBlank { null }
 
             if (!fileDisplayName.isNullOrBlank()) {
                 appSettings.setUserAccountProfile(fileDisplayName, fileEmail ?: appSettings.userAccountEmail.value)
-                return@withContext AccountProfile(fileDisplayName, fileEmail)
+                if (allowNetwork && appSettings.userAvatarPath.value.isNullOrBlank()) {
+                    val url = resolvedAvatarUrl ?: lookupRemoteProfile(homeDir, extraDirs, roots)?.avatarUrl
+                    if (!url.isNullOrBlank()) {
+                        downloadAndCacheAvatar(appCtx, url)?.let { appSettings.setUserAvatarPath(it) }
+                    }
+                }
+                return@withContext AccountProfile(fileDisplayName, fileEmail, resolvedAvatarUrl)
             }
 
             var resolvedName: String? = null
             var resolvedEmail: String? = fileEmail
 
             if (allowNetwork) {
-                val tokens = findAccessTokens(homeDir, extraDirs)
-                for ((_, accessToken) in tokens) {
-                    val remote = fetchGoogleUserInfo(accessToken) ?: continue
-                    val name = remote.displayName?.trim()?.ifBlank { null }
-                    val email = remote.email?.trim()?.ifBlank { null }
-                    if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) {
-                        resolvedEmail = email
-                    }
-                    if (!name.isNullOrBlank()) {
-                        resolvedName = name
-                        break
-                    }
-                }
-
-                if (resolvedName.isNullOrBlank()) {
-                    val driveCandidates = tokens.filter { (tag, _) -> tag == "gdrive" || tag == "agy" }
-                    for ((_, accessToken) in driveCandidates) {
-                        val about = fetchDriveAboutProfile(accessToken) ?: continue
-                        val name = about.displayName?.trim()?.ifBlank { null }
-                        val email = about.email?.trim()?.ifBlank { null }
-                        if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) {
-                            resolvedEmail = email
-                        }
-                        if (!name.isNullOrBlank()) {
-                            resolvedName = name
-                            break
-                        }
-                    }
+                val remote = lookupRemoteProfile(homeDir, extraDirs, roots)
+                if (remote != null) {
+                    if (resolvedName.isNullOrBlank()) resolvedName = remote.displayName
+                    if (resolvedEmail.isNullOrBlank()) resolvedEmail = remote.email
+                    if (resolvedAvatarUrl.isNullOrBlank()) resolvedAvatarUrl = remote.avatarUrl
                 }
             }
 
@@ -127,35 +121,63 @@ object AccountProfileResolver {
                 resolvedName = findGitConfigName(roots)
             }
 
-            if (resolvedName.isNullOrBlank() && allowNetwork) {
-                val ghToken = findGithubToken(roots)
-                if (!ghToken.isNullOrBlank()) {
-                    val ghProfile = fetchGithubProfile(ghToken)
-                    val name = ghProfile?.displayName?.trim()?.ifBlank { null }
-                    val email = ghProfile?.email?.trim()?.ifBlank { null }
-                    if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) {
-                        resolvedEmail = email
-                    }
-                    if (!name.isNullOrBlank()) {
-                        resolvedName = name
-                    }
-                }
+            if (allowNetwork && appSettings.userAvatarPath.value.isNullOrBlank() && !resolvedAvatarUrl.isNullOrBlank()) {
+                downloadAndCacheAvatar(appCtx, resolvedAvatarUrl)?.let { appSettings.setUserAvatarPath(it) }
             }
 
             if (!resolvedName.isNullOrBlank()) {
                 appSettings.setUserAccountProfile(resolvedName, resolvedEmail ?: appSettings.userAccountEmail.value)
-                return@withContext AccountProfile(resolvedName, resolvedEmail)
+                return@withContext AccountProfile(resolvedName, resolvedEmail, resolvedAvatarUrl)
             }
 
             val derived = resolvedEmail?.let(::deriveNameFromEmail)
             if (!derived.isNullOrBlank() || !resolvedEmail.isNullOrBlank()) {
                 val cachedName = derived ?: appSettings.userDisplayName.value
                 appSettings.setUserAccountProfile(cachedName, resolvedEmail)
-                return@withContext AccountProfile(cachedName, resolvedEmail)
+                return@withContext AccountProfile(cachedName, resolvedEmail, resolvedAvatarUrl)
             }
 
             null
         }
+
+    private fun lookupRemoteProfile(homeDir: File, extraDirs: List<File>, roots: List<File>): AccountProfile? {
+        var resolvedName: String? = null
+        var resolvedEmail: String? = null
+        var resolvedAvatarUrl: String? = null
+        val tokens = findAccessTokens(homeDir, extraDirs)
+        for ((_, accessToken) in tokens) {
+            val remote = fetchGoogleUserInfo(accessToken) ?: continue
+            val name = remote.displayName?.trim()?.ifBlank { null }
+            val email = remote.email?.trim()?.ifBlank { null }
+            val avatar = remote.avatarUrl?.trim()?.ifBlank { null }
+            if (resolvedEmail.isNullOrBlank() && !email.isNullOrBlank()) resolvedEmail = email
+            if (resolvedAvatarUrl.isNullOrBlank() && !avatar.isNullOrBlank()) resolvedAvatarUrl = avatar
+            if (resolvedName.isNullOrBlank() && !name.isNullOrBlank()) resolvedName = name
+            if (!resolvedName.isNullOrBlank() && !resolvedAvatarUrl.isNullOrBlank()) break
+        }
+        if (resolvedName.isNullOrBlank() || resolvedAvatarUrl.isNullOrBlank()) {
+            val driveCandidates = tokens.filter { (tag, _) -> tag == "gdrive" || tag == "agy" }
+            for ((_, accessToken) in driveCandidates) {
+                val about = fetchDriveAboutProfile(accessToken) ?: continue
+                if (resolvedName.isNullOrBlank() && !about.displayName.isNullOrBlank()) resolvedName = about.displayName
+                if (resolvedEmail.isNullOrBlank() && !about.email.isNullOrBlank()) resolvedEmail = about.email
+                if (resolvedAvatarUrl.isNullOrBlank() && !about.avatarUrl.isNullOrBlank()) resolvedAvatarUrl = about.avatarUrl
+                if (!resolvedName.isNullOrBlank() && !resolvedAvatarUrl.isNullOrBlank()) break
+            }
+        }
+        if (resolvedName.isNullOrBlank() || resolvedAvatarUrl.isNullOrBlank()) {
+            val ghToken = findGithubToken(roots)
+            if (!ghToken.isNullOrBlank()) {
+                val ghProfile = fetchGithubProfile(ghToken)
+                if (resolvedName.isNullOrBlank() && !ghProfile?.displayName.isNullOrBlank()) resolvedName = ghProfile?.displayName
+                if (resolvedEmail.isNullOrBlank() && !ghProfile?.email.isNullOrBlank()) resolvedEmail = ghProfile?.email
+                if (resolvedAvatarUrl.isNullOrBlank() && !ghProfile?.avatarUrl.isNullOrBlank()) resolvedAvatarUrl = ghProfile?.avatarUrl
+            }
+        }
+        return if (resolvedName != null || resolvedEmail != null || resolvedAvatarUrl != null) {
+            AccountProfile(resolvedName, resolvedEmail, resolvedAvatarUrl)
+        } else null
+    }
 
     private fun uniqueRoots(homeDir: File, extraDirs: List<File>): List<File> =
         (listOf(homeDir) + extraDirs).distinctBy {
@@ -168,6 +190,7 @@ object AccountProfileResolver {
         }
         var bestName: String? = null
         var bestEmail: String? = null
+        var bestAvatarUrl: String? = null
 
         for (root in roots) {
             if (!root.exists() || !root.isDirectory) continue
@@ -197,14 +220,17 @@ object AccountProfileResolver {
                 if (bestEmail.isNullOrBlank() && !extracted.email.isNullOrBlank()) {
                     bestEmail = extracted.email
                 }
-                if (!bestName.isNullOrBlank() && !bestEmail.isNullOrBlank()) {
-                    return AccountProfile(bestName, bestEmail)
+                if (bestAvatarUrl.isNullOrBlank() && !extracted.avatarUrl.isNullOrBlank()) {
+                    bestAvatarUrl = extracted.avatarUrl
+                }
+                if (!bestName.isNullOrBlank() && !bestEmail.isNullOrBlank() && !bestAvatarUrl.isNullOrBlank()) {
+                    return AccountProfile(bestName, bestEmail, bestAvatarUrl)
                 }
             }
         }
 
-        return if (!bestName.isNullOrBlank() || !bestEmail.isNullOrBlank()) {
-            AccountProfile(bestName, bestEmail)
+        return if (!bestName.isNullOrBlank() || !bestEmail.isNullOrBlank() || !bestAvatarUrl.isNullOrBlank()) {
+            AccountProfile(bestName, bestEmail, bestAvatarUrl)
         } else {
             null
         }
@@ -216,16 +242,18 @@ object AccountProfileResolver {
 
         var displayName: String? = null
         var email: String? = null
+        var avatarUrl: String? = null
 
         val obj = runCatching { JSONObject(trimmed) }.getOrNull()
         if (obj != null) {
             val fromObj = extractFromJsonObject(obj, depth = 0)
             displayName = fromObj?.displayName
             email = fromObj?.email
+            avatarUrl = fromObj?.avatarUrl
         }
 
         // Also scan any embedded JWT (e.g. id_token stored in JSON or bare token file).
-        if (displayName.isNullOrBlank() || email.isNullOrBlank()) {
+        if (displayName.isNullOrBlank() || email.isNullOrBlank() || avatarUrl.isNullOrBlank()) {
             JWT_PATTERN.findAll(trimmed).forEach { match ->
                 val payload = decodeJwtPayload(match.value) ?: return@forEach
                 val jwtProfile = extractFromJsonObject(payload, depth = 1) ?: return@forEach
@@ -235,11 +263,14 @@ object AccountProfileResolver {
                 if (email.isNullOrBlank() && !jwtProfile.email.isNullOrBlank()) {
                     email = jwtProfile.email
                 }
+                if (avatarUrl.isNullOrBlank() && !jwtProfile.avatarUrl.isNullOrBlank()) {
+                    avatarUrl = jwtProfile.avatarUrl
+                }
             }
         }
 
-        return if (!displayName.isNullOrBlank() || !email.isNullOrBlank()) {
-            AccountProfile(displayName?.trim(), email?.trim())
+        return if (!displayName.isNullOrBlank() || !email.isNullOrBlank() || !avatarUrl.isNullOrBlank()) {
+            AccountProfile(displayName?.trim(), email?.trim(), avatarUrl?.trim())
         } else {
             null
         }
@@ -277,17 +308,29 @@ object AccountProfileResolver {
             email = cleanEmail(active)
         }
 
+        var avatarUrl = cleanAvatarUrl(
+            firstNonBlank(
+                obj.optStringOrNull("picture"),
+                obj.optStringOrNull("photo_url"),
+                obj.optStringOrNull("photoUrl"),
+                obj.optStringOrNull("avatar_url"),
+                obj.optStringOrNull("avatarUrl"),
+                obj.optStringOrNull("photoLink")
+            )
+        )
+
         // Decode id_token field directly if present.
         val idToken = obj.optStringOrNull("id_token") ?: obj.optStringOrNull("idToken")
-        if (!idToken.isNullOrBlank() && (name == null || email == null)) {
+        if (!idToken.isNullOrBlank() && (name == null || email == null || avatarUrl == null)) {
             decodeJwtPayload(idToken)?.let { payload ->
                 val jwtProfile = extractFromJsonObject(payload, depth = depth + 1)
                 if (name == null) name = jwtProfile?.displayName
                 if (email == null) email = jwtProfile?.email
+                if (avatarUrl == null) avatarUrl = jwtProfile?.avatarUrl
             }
         }
 
-        if (name == null || email == null) {
+        if (name == null || email == null || avatarUrl == null) {
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -295,11 +338,12 @@ object AccountProfileResolver {
                 val nested = extractFromJsonObject(child, depth + 1) ?: continue
                 if (name == null) name = nested.displayName
                 if (email == null) email = nested.email
-                if (name != null && email != null) break
+                if (avatarUrl == null) avatarUrl = nested.avatarUrl
+                if (name != null && email != null && avatarUrl != null) break
             }
         }
 
-        return if (name != null || email != null) AccountProfile(name, email) else null
+        return if (name != null || email != null || avatarUrl != null) AccountProfile(name, email, avatarUrl) else null
     }
 
     internal fun extractAccessToken(raw: String): String? {
@@ -374,7 +418,8 @@ object AccountProfileResolver {
                 user.optStringOrNull("email")
             )
         )
-        return if (name != null || email != null) AccountProfile(name, email) else null
+        val avatarUrl = cleanAvatarUrl(user.optStringOrNull("photoLink"))
+        return if (name != null || email != null || avatarUrl != null) AccountProfile(name, email, avatarUrl) else null
     }
 
     internal fun extractGitConfigName(raw: String): String? {
@@ -471,10 +516,10 @@ object AccountProfileResolver {
 
     private fun fetchGoogleUserInfo(accessToken: String): AccountProfile? {
         fetchJsonWithBearer(USERINFO_V3_URL, accessToken)?.let { body ->
-            extractFromJsonText(body)?.let { if (!it.displayName.isNullOrBlank() || !it.email.isNullOrBlank()) return it }
+            extractFromJsonText(body)?.let { if (!it.displayName.isNullOrBlank() || !it.email.isNullOrBlank() || !it.avatarUrl.isNullOrBlank()) return it }
         }
         fetchJsonWithBearer(USERINFO_V2_URL, accessToken)?.let { body ->
-            extractFromJsonText(body)?.let { if (!it.displayName.isNullOrBlank() || !it.email.isNullOrBlank()) return it }
+            extractFromJsonText(body)?.let { if (!it.displayName.isNullOrBlank() || !it.email.isNullOrBlank() || !it.avatarUrl.isNullOrBlank()) return it }
         }
         return null
     }
@@ -495,7 +540,65 @@ object AccountProfileResolver {
         // Use real full name only — never fall back to GitHub login handle.
         val name = cleanName(obj.optStringOrNull("name"))
         val email = cleanEmail(obj.optStringOrNull("email"))
-        return if (name != null || email != null) AccountProfile(name, email) else null
+        val avatarUrl = cleanAvatarUrl(obj.optStringOrNull("avatar_url"))
+        return if (name != null || email != null || avatarUrl != null) AccountProfile(name, email, avatarUrl) else null
+    }
+
+    private fun downloadAndCacheAvatar(appCtx: Context, avatarUrl: String): String? {
+        val clean = cleanAvatarUrl(avatarUrl) ?: return null
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(clean).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+            }
+            if (conn.responseCode !in 200..299) return null
+            val bytes = conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read == -1) break
+                    total += read
+                    if (total > MAX_AVATAR_BYTES) return null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+            if (!isSupportedImageBytes(bytes)) return null
+            val dir = File(appCtx.filesDir, "account").apply { mkdirs() }
+            val target = File(dir, "avatar.img")
+            val tmp = File(dir, "avatar.img.tmp")
+            tmp.writeBytes(bytes)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            target.absolutePath
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    internal fun isSupportedImageBytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val isPng = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        val isJpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        val isWebp = bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() && bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        return isPng || isJpeg || isWebp
+    }
+
+    internal fun cleanAvatarUrl(raw: String?): String? {
+        val v = raw?.trim() ?: return null
+        if (v.length < 10 || v.length > 1024) return null
+        return if (v.startsWith("https://", ignoreCase = true)) v else null
     }
 
     private fun fetchJsonWithBearer(
