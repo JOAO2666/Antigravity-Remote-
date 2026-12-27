@@ -119,6 +119,7 @@ import moe.n4tsu.agyremote.state.Haptics
 import moe.n4tsu.agyremote.ui.chat.ModePill
 import moe.n4tsu.agyremote.ui.chat.ThumbnailCache
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -180,8 +181,50 @@ fun pasteFromClipboard(vm: WorkspaceViewModel, context: android.content.Context)
     } else vm.toast(pasteText(context, "clipboard_is_empty", "Clipboard is empty"))
 }
 
+fun pasteFromClipboard(
+    vm: WorkspaceViewModel,
+    composer: ComposerState,
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+    val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+    val uri = item?.uri
+    val mime = uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() }
+    if (uri != null && mime?.startsWith("image/") == true) {
+        scope.launchPastePhoto(vm, composer, context, uri)
+        return
+    }
+    val text = item?.coerceToText(context)?.toString()?.trim().orEmpty()
+    if (text.isNotEmpty()) {
+        val cur = composer.value.text
+        val next = if (cur.isEmpty()) text else "$cur\n$text"
+        composer.value = TextFieldValue(next, TextRange(next.length))
+        composer.typingTick++
+        vm.toast(pasteText(context, "pasted_from_clipboard", "Pasted from clipboard"))
+    } else vm.toast(pasteText(context, "clipboard_is_empty", "Clipboard is empty"))
+}
+
+private fun kotlinx.coroutines.CoroutineScope.launchPastePhoto(
+    vm: WorkspaceViewModel,
+    composer: ComposerState,
+    context: android.content.Context,
+    uri: android.net.Uri,
+) {
+    launch {
+        val photo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { readPhoto(context, uri) }.getOrNull()
+        }
+        if (photo == null) vm.toast(context.getString(R.string.cannot_read_photo))
+        else {
+            Haptics.light(context)
+            composer.attachments.add(photo)
+        }
+    }
+}
+
 /** The `@word` being typed at the end of the draft (words split on any whitespace), without the `@`. */
-private fun atQuery(draft: String): String? {
+internal fun atQuery(draft: String): String? {
     val tail = draft.takeLastWhile { !it.isWhitespace() }
     return if (tail.startsWith("@")) tail.drop(1) else null
 }
@@ -545,7 +588,7 @@ private fun MicButton(state: ComposerState, d: Dictation) {
 
 /** One item waiting in the composer: an image thumbnail, an `@` capsule or a phone-file card. */
 @Composable
-private fun DraftAttachment(a: Attachment, onRemove: () -> Unit) {
+internal fun DraftAttachment(a: Attachment, onRemove: () -> Unit) {
     val c = LocalAppColors.current
     val context = LocalContext.current
     when {
@@ -605,7 +648,7 @@ private fun SwipeToDismiss(onDismiss: () -> Unit, content: @Composable () -> Uni
 
 /** Slash commands as a row of glass capsules above the plate. */
 @Composable
-private fun SlashBar(commands: List<Pair<String, String?>>, onPick: (String) -> Unit) {
+internal fun SlashBar(commands: List<Pair<String, String?>>, onPick: (String) -> Unit) {
     val c = LocalAppColors.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         commands.forEach { (name, description) ->
@@ -624,7 +667,7 @@ private fun SlashBar(commands: List<Pair<String, String?>>, onPick: (String) -> 
 
 /** Up to six matching files: name over its path (cut at the head). */
 @Composable
-private fun FileSuggestions(files: List<FileHit>, modifier: Modifier, onPick: (FileHit) -> Unit) {
+internal fun FileSuggestions(files: List<FileHit>, modifier: Modifier, onPick: (FileHit) -> Unit) {
     val c = LocalAppColors.current
     Column(
         modifier.widthIn(max = Metrics.COMPOSER_MAX_WIDTH.dp).fillMaxWidth().glass(RoundedCornerShape(22.dp)).padding(vertical = 6.dp),

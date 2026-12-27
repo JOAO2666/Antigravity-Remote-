@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Checklist
@@ -470,6 +471,7 @@ fun AddSheet(
     vm: WorkspaceViewModel,
     composer: ComposerState,
     onOpenTool: ((String) -> Unit)? = null,
+    onScheduleDotTask: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val c = LocalAppColors.current
@@ -494,7 +496,7 @@ fun AddSheet(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { attachUri(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachUri(it) }
 
-    AppSheet(onDismiss, large = onOpenTool != null) {
+    AppSheet(onDismiss, large = onOpenTool != null || onScheduleDotTask != null) {
         val closeSheet = rememberCloseSheet(onDismiss)
         val hideThenTool = LocalHideSheetThen.current
         androidx.activity.compose.BackHandler(enabled = page != "main") { page = "main" }
@@ -514,7 +516,7 @@ fun AddSheet(
                             runCatching { files.launch("image/*") }.onFailure { vm.toast(context.getString(R.string.cannot_read_photo)) }
                         },
                         AddAction(Icons.Filled.ContentPaste, R.string.paste) {
-                            moe.n4tsu.agyremote.ui.workspace.pasteFromClipboard(vm, context)
+                            moe.n4tsu.agyremote.ui.workspace.pasteFromClipboard(vm, composer, context, photoScope)
                             closeSheet()
                         },
                     ))
@@ -523,35 +525,49 @@ fun AddSheet(
                     Spacer(Modifier.height(8.dp))
                     val n = vm.info?.commands?.size ?: 0
                     ToolRow(Icons.Outlined.Edit, c.connectedGreen, stringResource(R.string.slash_commands_skills), stringResource(R.string.x_commands_from_agy, n)) { page = "commands" }
+                    if (onScheduleDotTask != null) {
+                        Spacer(Modifier.height(8.dp))
+                        ToolRow(
+                            icon = androidx.compose.material.icons.Icons.Outlined.Schedule,
+                            tint = c.connectedGreen,
+                            title = com.androidworkspace.ui.i18n.t("Schedule 24h Dot goal", "Agendar objetivo 24h do Dot"),
+                            subtitle = com.androidworkspace.ui.i18n.t("Continuous background objective", "Tarefa contínua em segundo plano"),
+                        ) {
+                            val run = { onDismiss(); onScheduleDotTask() }
+                            hideThenTool?.invoke(run) ?: run()
+                        }
+                    }
                     if (onOpenTool != null) {
                         val openAfterHide: (String) -> Unit = { tool ->
                             val run = { onDismiss(); onOpenTool(tool) }
                             hideThenTool?.invoke(run) ?: run()
                         }
-                        Spacer(Modifier.height(8.dp))
-                        val dotRepo = remember(context) { moe.n4tsu.agyremote.dots.DotRepository.getInstance(context) }
-                        val dotProf by dotRepo.profile.collectAsState()
-                        val acctAvatar by vm.appSettings.userAvatarPath.collectAsState()
-                        val dotName = remember(dotProf.customName, vm.userDisplayName) { dotRepo.effectiveName(vm.userDisplayName) }
-                        val dotAvatar = remember(dotProf.customAvatarPath, acctAvatar) { dotRepo.effectiveAvatarPath(acctAvatar) }
-                        Row(
-                            Modifier.fillMaxWidth().background(SheetColors.card, RoundedCornerShape(16.dp))
-                                .plainClickable { openAfterHide("dots") }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            moe.n4tsu.agyremote.ui.dots.DotAvatar(
-                                avatarPath = dotAvatar,
-                                displayName = dotName,
-                                size = 36.dp,
-                                revealKey = "add-sheet-dot",
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.tool_dots), style = AppType.sans(16.5f, FontWeight.Medium, c.onSurface))
-                                Text("$dotName · ${stringResource(R.string.dots_subtitle)}", style = AppType.sans(13f, color = c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (onScheduleDotTask == null) {
+                            Spacer(Modifier.height(8.dp))
+                            val dotRepo = remember(context) { moe.n4tsu.agyremote.dots.DotRepository.getInstance(context) }
+                            val dotProf by dotRepo.profile.collectAsState()
+                            val acctAvatar by vm.appSettings.userAvatarPath.collectAsState()
+                            val dotName = remember(dotProf.customName, vm.userDisplayName) { dotRepo.effectiveName(vm.userDisplayName) }
+                            val dotAvatar = remember(dotProf.customAvatarPath, acctAvatar) { dotRepo.effectiveAvatarPath(acctAvatar) }
+                            Row(
+                                Modifier.fillMaxWidth().background(SheetColors.card, RoundedCornerShape(16.dp))
+                                    .plainClickable { openAfterHide("dots") }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                moe.n4tsu.agyremote.ui.dots.DotAvatar(
+                                    avatarPath = dotAvatar,
+                                    displayName = dotName,
+                                    size = 36.dp,
+                                    revealKey = "add-sheet-dot",
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.tool_dots), style = AppType.sans(16.5f, FontWeight.Medium, c.onSurface))
+                                    Text("$dotName · ${stringResource(R.string.dots_subtitle)}", style = AppType.sans(13f, color = c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = c.onSurfaceMuted)
                             }
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = c.onSurfaceMuted)
                         }
                         Spacer(Modifier.height(8.dp))
                         ToolRow(Icons.Outlined.Mic, c.connectedGreen, stringResource(R.string.tool_live_voice), com.androidworkspace.ui.i18n.t("Gemini Live • Full-duplex", "Gemini Live • Voz em tempo real")) { openAfterHide("voice") }

@@ -139,13 +139,25 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                     com.androidworkspace.runtime.AuthManager(ctx).hasSavedCredentials(home)
                 }.getOrDefault(false)
             }
-            val allowNet = forceNetwork || (hasCreds && (userDisplayName.isNullOrBlank() || appSettings.userAvatarPath.value.isNullOrBlank()))
+            val hasAvatarFile = com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(
+                appSettings.userAvatarPath.value
+            )
+            val allowNet = forceNetwork || (hasCreds && (userDisplayName.isNullOrBlank() || !hasAvatarFile))
             val profile = runCatching {
                 com.androidworkspace.runtime.AccountProfileResolver.resolve(ctx, allowNetwork = allowNet)
             }.getOrNull()
             val resolved = profile?.displayName?.trim()?.ifBlank { null }
                 ?: appSettings.userDisplayName.value
             if (resolved != userDisplayName) userDisplayName = resolved
+            if (!resolved.isNullOrBlank()) {
+                runCatching {
+                    moe.n4tsu.agyremote.dots.DotMemoryCurator.seedAccountIdentityIfBlank(
+                        ctx,
+                        resolved,
+                        profile?.email ?: appSettings.userAccountEmail.value,
+                    )
+                }
+            }
         }
     }
     var onLocalSlashCommand: ((String) -> Boolean)? = null
@@ -1475,7 +1487,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                                 setModel(models.firstOrNull { it.id == defs.model }?.id ?: models[0].id)
                             }
                             validateEffort(defs.effort)
-                            if (userDisplayName.isNullOrBlank() && !r.value.needsAuth) refreshLocalAccountProfile(forceNetwork = true)
+                            val missingAvatar = !com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(appSettings.userAvatarPath.value)
+                            if ((userDisplayName.isNullOrBlank() || missingAvatar) && !r.value.needsAuth) refreshLocalAccountProfile(forceNetwork = true)
                             if (limits == null && !r.value.needsAuth) refreshQuota(false)
                         }
                         is Result.Err -> {
@@ -1578,7 +1591,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                                 limits = r.value
                                 if (!d.isLocal && !d.isDemo) syncRemoteQuotaToWidgets(r.value)
                             }
-                            if (d.isLocal && userDisplayName.isNullOrBlank()) refreshLocalAccountProfile(forceNetwork = true)
+                            val missingAvatar = !com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(appSettings.userAvatarPath.value)
+                            if (d.isLocal && (userDisplayName.isNullOrBlank() || missingAvatar)) refreshLocalAccountProfile(forceNetwork = true)
                             forgetRefilledDismissals()
                         } else {
                             if (d.isLocal && source.second?.isExternalCli == true) limits = null
@@ -2186,12 +2200,25 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             lastRunning[cid] = false
         }
         if (isViewing(t)) glow = GlowState.IDLE
+        val finishedAgentText = agentOf(t)?.text.orEmpty()
         if (appSettings.voiceAutoReadAloud.value) {
-            val reply = agentOf(t)?.text.orEmpty()
-            if (reply.isNotBlank()) {
+            if (finishedAgentText.isNotBlank()) {
                 runCatching {
                     ttsPlayer.setSpeechRate(appSettings.voiceTtsSpeechRate.value)
-                    ttsPlayer.speakText(reply, flushQueue = true)
+                    ttsPlayer.speakText(finishedAgentText, flushQueue = true)
+                }
+            }
+        }
+        if (t.prompt.isNotBlank()) {
+            val promptSnap = t.prompt
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    moe.n4tsu.agyremote.dots.DotMemoryCurator.observeTurn(
+                        repo = moe.n4tsu.agyremote.dots.DotRepository.getInstance(ctx),
+                        userText = promptSnap,
+                        assistantText = finishedAgentText,
+                        source = "main_chat",
+                    )
                 }
             }
         }

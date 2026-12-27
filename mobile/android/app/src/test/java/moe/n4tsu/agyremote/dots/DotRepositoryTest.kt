@@ -180,4 +180,45 @@ class DotRepositoryTest {
         assertEquals(DotApprovalStatus.ALLOWED_ONCE, reloaded.approvals.value.single().status)
         assertNull(reloaded.profile.value.customName)
     }
+
+    @Test
+    fun identityMarkdownSyncLegacySoulUpgradeAndInternalTranscriptDetection() {
+        val dir = tempFolder.newFolder("dots_v1311")
+        File(dir, "profile.json").writeText(
+            """{"soulText":"Você é meu Dot pessoal contínuo dentro do AGY. Seja direto, proativo, cuidadoso com ações destrutivas e lembre-se do contexto das nossas conversas e objetivos de segundo plano."}"""
+        )
+        val repo = DotRepository(dir)
+        assertTrue(repo.profile.value.soulText.contains("# SOUL.md"))
+        assertTrue(repo.profile.value.memoryText.contains("# MEMORY.md"))
+
+        repo.setIdentity("# IDENTITY.md\n\n- **Name:** Ultron\n- **Vibe:** Direto\n- **Emoji:** ⚡")
+        assertEquals("Ultron", repo.effectiveName("Conta Principal"))
+
+        repo.setCustomName("Jarvis")
+        assertTrue(repo.profile.value.identityText.contains("- **Name:** Jarvis"))
+
+        repo.appendMessage(
+            DotMessage(
+                id = "att-1",
+                fromUser = true,
+                text = "Veja a imagem",
+                attachmentNames = listOf("photo.jpg", "MainActivity.kt"),
+            )
+        )
+        val reloaded = DotRepository(dir)
+        assertEquals(listOf("photo.jpg", "MainActivity.kt"), reloaded.visibleMessages.value.single().attachmentNames)
+
+        assertTrue(
+            moe.n4tsu.agyremote.net.LocalWorkspaceTransport.isInternalDotTranscript(
+                "[Contexto do Dot pessoal \"Ultron\"]",
+                ""
+            )
+        )
+        assertFalse(
+            moe.n4tsu.agyremote.net.LocalWorkspaceTransport.isInternalDotTranscript(
+                "Corrigir build Android",
+                "Como resolvo esse erro no Gradle?"
+            )
+        )
+    }
 }

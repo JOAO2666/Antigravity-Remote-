@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import moe.n4tsu.agyremote.net.Attachment
 import moe.n4tsu.agyremote.net.ConnectorClient
 import moe.n4tsu.agyremote.net.LocalWorkspaceTransport
 import moe.n4tsu.agyremote.net.Options
@@ -19,6 +20,7 @@ import moe.n4tsu.agyremote.state.PairedDevice
 import moe.n4tsu.agyremote.state.Store
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Base64
 import java.util.UUID
 
 data class DotTurnResult(
@@ -69,9 +71,41 @@ object DotEngineRunner {
         _statusText.value = ""
     }
 
+    internal fun serializeAttachments(attachments: List<Attachment>, basePrompt: String): Pair<JSONArray, String> {
+        val items = JSONArray()
+        val prompt = StringBuilder(basePrompt)
+        for (a in attachments) {
+            val path = a.path ?: if (a.kind != "image" && a.bytes == null) a.name else null
+            if (path != null) {
+                items.put(JSONObject().put("kind", "file").put("path", path))
+                continue
+            }
+            if (a.kind == "image") {
+                val data = a.data ?: a.bytes?.let { Base64.getEncoder().encodeToString(it) }
+                if (data != null) {
+                    val mime = a.mime ?: if (a.bytes?.take(4) == listOf(0x89.toByte(), 0x50, 0x4E, 0x47)) "image/png" else "image/jpeg"
+                    items.put(
+                        JSONObject()
+                            .put("kind", "image")
+                            .put("name", a.name)
+                            .put("mime", mime)
+                            .put("data", data),
+                    )
+                    continue
+                }
+            }
+            val body = a.utf8Text
+            if (body != null) {
+                prompt.append("\n\n`${a.name}`:\n```\n$body\n```")
+            }
+        }
+        return items to prompt.toString()
+    }
+
     suspend fun runTurn(
         context: Context,
         prompt: String,
+        attachments: List<Attachment> = emptyList(),
         preferredDeviceId: String? = null,
         isBackground: Boolean = false,
         timeoutMs: Long = 180_000L,
@@ -126,11 +160,13 @@ object DotEngineRunner {
         var completed = false
 
         try {
+            val (wireAttachments, effectivePrompt) = serializeAttachments(attachments, prompt)
             val params = JSONObject()
                 .put("chatId", JSONObject.NULL)
+                .put("dotInternal", true)
                 .put("folder", appSettings.activeWorkspace.value.ifBlank { JSONObject.NULL })
-                .put("text", prompt)
-                .put("attachments", JSONArray())
+                .put("text", effectivePrompt)
+                .put("attachments", wireAttachments)
                 .put(
                     "options",
                     Options(
@@ -152,30 +188,32 @@ object DotEngineRunner {
                 flow.collect { ev ->
                     when (ev.optString("event")) {
                         "turn.text" -> {
-                            val delta = ev.optString("delta")
+                            val delta = ev.optString("text").ifEmpty { ev.optString("delta") }
                             if (delta.isNotEmpty()) {
                                 textBuf.append(delta)
                                 onPartialText?.invoke(textBuf.toString())
                             }
                         }
                         "turn.thinking" -> {
-                            val delta = ev.optString("delta")
+                            val delta = ev.optString("text").ifEmpty { ev.optString("delta") }
                             if (delta.isNotEmpty()) {
                                 thinkingBuf.append(delta)
                                 onPartialThinking?.invoke(thinkingBuf.toString())
                             }
                         }
                         "turn.step" -> {
-                            val title = ev.optString("title").trim()
+                            val stepObj = ev.optJSONObject("step")
+                            val title = (stepObj?.optString("title") ?: ev.optString("title")).trim()
                             if (title.isNotEmpty()) {
                                 if (!isBackground) _statusText.value = title
                                 onStatus?.invoke(title)
                             }
                         }
                         "turn.approval" -> {
-                            val title = ev.optString("title").ifBlank { "Aprovação solicitada" }
-                            val detail = ev.optString("command").ifBlank { ev.optString("path") }
-                            val approvalId = ev.optString("id").ifBlank { null }
+                            val appObj = ev.optJSONObject("approval") ?: ev
+                            val title = appObj.optString("title").ifBlank { "Aprovação solicitada" }
+                            val detail = appObj.optString("command").ifBlank { appObj.optString("path") }
+                            val approvalId = appObj.optString("id").ifBlank { null }
                             repo.recordApproval(
                                 DotApprovalEntry(
                                     title = title,

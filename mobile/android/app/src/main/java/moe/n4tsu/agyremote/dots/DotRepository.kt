@@ -17,7 +17,7 @@ import java.util.UUID
 /**
  * Thread-safe, atomic local store for the continuous personal Dot agent:
  * independent profile (name/avatar/voice), infinite message history (JSONL),
- * scheduled 24h tasks, activity timeline, approval history, SOUL, and MEMORY.
+ * scheduled 24h tasks, activity timeline, approval history, IDENTITY, SOUL, and MEMORY.
  */
 class DotRepository(private val storageDir: File) {
 
@@ -74,6 +74,12 @@ class DotRepository(private val storageDir: File) {
         return accountAvatarPath?.trim()?.ifBlank { null }?.takeIf { File(it).isFile }
     }
 
+    fun effectiveIdentityText(accountDisplayName: String?, isPortuguese: Boolean = true): String {
+        val stored = _profile.value.identityText.trim()
+        if (stored.isNotEmpty()) return stored
+        return DotProfile.defaultIdentityMarkdown(effectiveName(accountDisplayName), isPortuguese)
+    }
+
     fun updateProfile(transform: (DotProfile) -> DotProfile): DotProfile = synchronized(lock) {
         val updated = transform(_profile.value)
         _profile.value = updated
@@ -82,8 +88,19 @@ class DotRepository(private val storageDir: File) {
     }
 
     /** Sets an independent Dot name without touching the main Google/Antigravity account. */
-    fun setCustomName(name: String?) = updateProfile {
-        it.copy(customName = name?.trim()?.ifBlank { null })
+    fun setCustomName(name: String?, nowMs: Long = System.currentTimeMillis()) = updateProfile { current ->
+        val clean = name?.trim()?.ifBlank { null }
+        val updatedIdentity = if (clean != null && current.identityText.isNotBlank()) {
+            current.identityText.replace(
+                Regex("""(?m)^-\s*\*\*(Name|Nome):\*\*\s*.+$"""),
+                "- **$1:** $clean",
+            )
+        } else current.identityText
+        current.copy(
+            customName = clean,
+            identityText = updatedIdentity,
+            identityUpdatedAt = if (updatedIdentity != current.identityText) nowMs else current.identityUpdatedAt,
+        )
     }
 
     /** Saves a custom avatar exclusively for the Dot without touching the main account photo. */
@@ -120,6 +137,7 @@ class DotRepository(private val storageDir: File) {
         val updated = _profile.value.copy(
             customName = null,
             customAvatarPath = null,
+            identityText = "",
         )
         _profile.value = updated
         writeAtomic(profileFile, updated.toJson().toString(2))
@@ -155,21 +173,31 @@ class DotRepository(private val storageDir: File) {
         it.copy(memoryText = text.trim(), memoryUpdatedAt = nowMs)
     }
 
-    fun appendMemoryNote(note: String, nowMs: Long = System.currentTimeMillis()) {
-        val clean = note.trim().take(280)
-        if (clean.isEmpty()) return
+    fun setIdentity(text: String, nowMs: Long = System.currentTimeMillis()) = updateProfile { current ->
+        val trimmed = text.trim()
+        val parsedName = Regex("""(?m)^-\s*\*\*(?:Name|Nome):\*\*\s*(.+)$""")
+            .find(trimmed)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.trim()
+            ?.takeIf { it.length in 1..60 }
+        current.copy(
+            identityText = trimmed,
+            identityUpdatedAt = nowMs,
+            customName = parsedName ?: current.customName,
+        )
+    }
+
+    fun appendMemoryNote(
+        note: String,
+        bucket: DotMemoryCurator.MemoryBucket = DotMemoryCurator.MemoryBucket.OPEN_RECENT,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val clean = note.trim().take(320)
+        if (clean.isEmpty() || DotMemoryCurator.containsSensitiveSecret(clean)) return
         updateProfile { current ->
-            val lines = current.memoryText
-                .lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .toMutableList()
-            val bullet = if (clean.startsWith("- ")) clean else "- $clean"
-            if (lines.lastOrNull() != bullet) {
-                lines.add(bullet)
-            }
-            val capped = lines.takeLast(60).joinToString("\n")
-            current.copy(memoryText = capped, memoryUpdatedAt = nowMs)
+            val next = DotMemoryCurator.insertBulletIntoMarkdown(current.memoryText, bucket, clean)
+            current.copy(memoryText = next, memoryUpdatedAt = nowMs)
         }
     }
 
@@ -219,7 +247,7 @@ class DotRepository(private val storageDir: File) {
         publishMessagesLocked()
     }
 
-    /** Builds a continuous Dot prompt injecting SOUL, MEMORY, and recent infinite-thread tail. */
+    /** Builds a continuous Dot prompt injecting IDENTITY, SOUL, MEMORY, curation rules, and recent thread tail. */
     fun buildPromptWithContext(
         userPrompt: String,
         accountDisplayName: String?,
@@ -229,6 +257,7 @@ class DotRepository(private val storageDir: File) {
     ): String {
         val p = _profile.value
         val dotName = effectiveName(accountDisplayName)
+        val identityDoc = effectiveIdentityText(accountDisplayName, isPortuguese)
         val recent = synchronized(lock) {
             allMessages
                 .filter { it.status == "done" && it.text.isNotBlank() }
@@ -237,8 +266,14 @@ class DotRepository(private val storageDir: File) {
         return buildString {
             if (isPortuguese) {
                 append("[Contexto do Dot pessoal \"$dotName\"]\n")
-                if (p.soulText.isNotBlank()) append("Identidade (SOUL):\n").append(p.soulText.trim()).append("\n\n")
-                if (p.memoryText.isNotBlank()) append("Memória persistente (MEMORY):\n").append(p.memoryText.trim()).append("\n\n")
+                if (identityDoc.isNotBlank()) append(identityDoc.trim()).append("\n\n")
+                if (p.soulText.isNotBlank()) append(p.soulText.trim()).append("\n\n")
+                if (p.memoryText.isNotBlank()) append(p.memoryText.trim()).append("\n\n")
+                append(
+                    "Instrução de memória contínua: quando o usuário revelar um fato duradouro, preferência, projeto ou pedir para lembrar/esquecer algo, anexe discretamente no fim da sua resposta " +
+                        "`<dot_memory section=\"Quem você é|O assistente|Projetos e preferências|Em aberto e recente\">- fato conciso</dot_memory>` " +
+                        "ou `<dot_forget>trecho</dot_forget>`. Nunca inclua senhas ou tokens.\n\n",
+                )
                 if (recent.isNotEmpty()) {
                     append("Resumo recente da conversa contínua:\n")
                     recent.forEach { m ->
@@ -254,8 +289,14 @@ class DotRepository(private val storageDir: File) {
                 }
             } else {
                 append("[Personal Dot context \"$dotName\"]\n")
-                if (p.soulText.isNotBlank()) append("Identity (SOUL):\n").append(p.soulText.trim()).append("\n\n")
-                if (p.memoryText.isNotBlank()) append("Persistent memory (MEMORY):\n").append(p.memoryText.trim()).append("\n\n")
+                if (identityDoc.isNotBlank()) append(identityDoc.trim()).append("\n\n")
+                if (p.soulText.isNotBlank()) append(p.soulText.trim()).append("\n\n")
+                if (p.memoryText.isNotBlank()) append(p.memoryText.trim()).append("\n\n")
+                append(
+                    "Continuous memory rule: when the user shares a lasting fact, preference, or project, or asks you to remember/forget something, append at the very end of your reply " +
+                        "`<dot_memory section=\"Quem você é|O assistente|Projetos e preferências|Em aberto e recente\">- concise fact</dot_memory>` " +
+                        "or `<dot_forget>substring</dot_forget>`. Never store secrets or tokens.\n\n",
+                )
                 if (recent.isNotEmpty()) {
                     append("Recent continuous chat summary:\n")
                     recent.forEach { m ->

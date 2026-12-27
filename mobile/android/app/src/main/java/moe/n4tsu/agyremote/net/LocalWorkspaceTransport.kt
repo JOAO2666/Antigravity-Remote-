@@ -330,6 +330,9 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         val startedAtMs = System.currentTimeMillis()
         var observerJob: Job? = null
 
+        val isDotInternal = params.optBoolean("dotInternal", false)
+        var createdDotChatId: String? = null
+
         return try {
             val prompt = try {
                 localPrompt.prepare(rawText, attachments)
@@ -343,6 +346,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
             )
 
             runBlocking(Dispatchers.IO) {
+                val previousChatId = streamManager.conversationId.value
                 if (requestedChatId != null && streamManager.conversationId.value != requestedChatId) {
                     streamManager.switchConversation(requestedChatId)
                 } else if (requestedChatId == null && streamManager.conversationId.value != null) {
@@ -394,13 +398,16 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                     val cid = streamManager.conversationId.value ?: sentChatId ?: return
                     if (cid.isNotBlank()) {
                         sentChatId = cid
+                        if (isDotInternal) createdDotChatId = cid
                         emittedChatEvent = true
-                        onEvent(
-                            JSONObject()
-                                .put("event", "turn.chat")
-                                .put("chatId", cid)
-                                .put("folder", appSettings.activeWorkspace.value)
-                        )
+                        if (!isDotInternal) {
+                            onEvent(
+                                JSONObject()
+                                    .put("event", "turn.chat")
+                                    .put("chatId", cid)
+                                    .put("folder", appSettings.activeWorkspace.value)
+                            )
+                        }
                     }
                 }
 
@@ -535,7 +542,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                 emitChatIfKnown()
                 // Only Antigravity can resolve a temporary local ID. A failed external CLI
                 // without a session must leave the draft unbound, never a phantom drawer item.
-                if (!emittedChatEvent && !externalTurn) {
+                if (!emittedChatEvent && !externalTurn && !isDotInternal) {
                     val fallbackId = sentChatId ?: "local-${System.currentTimeMillis()}"
                     onEvent(
                         JSONObject()
@@ -543,6 +550,18 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
                             .put("chatId", fallbackId)
                             .put("folder", appSettings.activeWorkspace.value)
                     )
+                }
+
+                if (isDotInternal) {
+                    val dotCid = createdDotChatId ?: streamManager.conversationId.value
+                    if (!dotCid.isNullOrBlank() && dotCid != previousChatId) {
+                        runCatching { streamManager.deleteConversation(dotCid) }
+                    } else {
+                        runCatching { streamManager.resetConversationSession() }
+                    }
+                    if (!previousChatId.isNullOrBlank()) {
+                        runCatching { streamManager.switchConversation(previousChatId, onlyIfIdle = true) }
+                    }
                 }
 
                 if (streamCancelled.remove(requestId)) {
@@ -825,6 +844,7 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         val folder = appSettings.activeWorkspace.value
 
         for (c in items) {
+            if (isInternalDotTranscript(c.title, c.firstUserPrompt)) continue
             val state = if (c.id == activeId && activeGenerating) "running" else "idle"
             arr.put(
                 JSONObject()
@@ -1118,6 +1138,15 @@ class LocalWorkspaceTransport(context: Context) : P2PTransport {
         const val HARDWARE_MODEL = PairedDevice.LOCAL_HARDWARE_MODEL
 
         fun owns(ticket: String): Boolean = ticket == TICKET
+
+        internal fun isInternalDotTranscript(title: String?, firstPrompt: String?): Boolean {
+            val t = title?.trim().orEmpty()
+            val p = firstPrompt?.trim().orEmpty()
+            return t.startsWith("[Contexto do Dot pessoal") ||
+                t.startsWith("[Personal Dot context") ||
+                p.startsWith("[Contexto do Dot pessoal") ||
+                p.startsWith("[Personal Dot context")
+        }
 
         fun localDevice(context: Context): PairedDevice = PairedDevice(
             ticket = TICKET,

@@ -240,6 +240,18 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
         if (maxWidth >= TabletMetrics.PIN_FROM) {
             LaunchedEffect(Unit) { if (vm.sidebarOpen) vm.hideSidebar() }
             PinnedWorkspace(vm, composer, haze, onSheet = { sheet = it }, onOpenTool = openTool)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showDots,
+                enter = androidx.compose.animation.slideInHorizontally(tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+                exit = androidx.compose.animation.slideOutHorizontally(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
+            ) {
+                moe.n4tsu.agyremote.ui.dots.DotsChatScreen(
+                    vm = vm,
+                    onClose = { showDots = false },
+                    onOpenTool = openTool,
+                    onOpenChat = { id -> showDots = false; vm.openChat(id) },
+                )
+            }
             LocalToolsOverlay(vm, toolScreen, toolSheet, { toolScreen = it }, { toolSheet = it }, { composer.insert(it) }, liveVoiceSignal)
             LocalEngineSwitchingBanner()
             return@BoxWithConstraints
@@ -330,6 +342,18 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
             }
         }
     }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = showDots,
+        enter = androidx.compose.animation.slideInHorizontally(tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+        exit = androidx.compose.animation.slideOutHorizontally(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
+    ) {
+        moe.n4tsu.agyremote.ui.dots.DotsChatScreen(
+            vm = vm,
+            onClose = { showDots = false },
+            onOpenTool = openTool,
+            onOpenChat = { id -> showDots = false; vm.openChat(id) },
+        )
+    }
     LocalToolsOverlay(
         vm = vm,
         activeScreen = toolScreen,
@@ -340,19 +364,6 @@ fun WorkspaceScreen(vm: WorkspaceViewModel) {
         openLiveVoiceSignal = liveVoiceSignal,
     )
     LocalEngineSwitchingBanner()
-    androidx.compose.animation.AnimatedVisibility(
-        visible = showDots,
-        enter = androidx.compose.animation.slideInHorizontally(tween(340)) { -it } + fadeIn(tween(240)),
-        exit = androidx.compose.animation.slideOutHorizontally(tween(280)) { -it } + fadeOut(tween(200)),
-    ) {
-        moe.n4tsu.agyremote.ui.dots.DotsChatScreen(
-            vm = vm,
-            onClose = { showDots = false },
-            onOpenTerminal = { showDots = false; openTool("terminal") },
-            onOpenPlugins = { showDots = false; openTool("plugins") },
-            onOpenChat = { id -> showDots = false; vm.openChat(id) },
-        )
-    }
     if (vm.showRelayConsent) {
         val ctx = LocalContext.current
         androidx.compose.material3.AlertDialog(
@@ -536,6 +547,10 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
 @Composable
 private fun Header(vm: WorkspaceViewModel, onMenu: () -> Unit, onSheet: (Sheet) -> Unit, onOpenTool: (String) -> Unit, modifier: Modifier) {
     val c = LocalAppColors.current
+    val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
+    val accountShortName = remember(vm.userDisplayName) {
+        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+    }
     Row(
         modifier.padding(top = 4.dp, bottom = 6.dp).fillMaxWidth().height(Metrics.HEADER_HEIGHT.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -590,8 +605,17 @@ private fun Header(vm: WorkspaceViewModel, onMenu: () -> Unit, onSheet: (Sheet) 
                     GlassCircleButton(Metrics.HEADER_BUTTON.dp, { onSheet(Sheet.SEARCH) }, contentDescription = stringResource(R.string.search)) {
                         Icon(Icons.Outlined.Search, null, Modifier.size(19.dp), tint = c.onSurface)
                     }
-                    GlassCircleButton(Metrics.HEADER_BUTTON.dp, { onSheet(Sheet.COMPUTERS) }, contentDescription = vm.selectedDevice?.name ?: stringResource(R.string.computer)) {
-                        WorkspaceComputerRing(vm.selectedDevice?.hardwareModel.orEmpty(), vm.status == DeviceStatus.CONNECTED)
+                    GlassCircleButton(Metrics.HEADER_BUTTON.dp, { onSheet(Sheet.COMPUTERS) }, contentDescription = accountShortName ?: vm.selectedDevice?.name ?: stringResource(R.string.computer)) {
+                        if (vm.isLocalSelected && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())) {
+                            moe.n4tsu.agyremote.ui.components.AccountAvatar(
+                                avatarPath = accountAvatarPath,
+                                displayName = accountShortName ?: vm.userDisplayName,
+                                size = 39.dp,
+                                ringColor = if (vm.status == DeviceStatus.CONNECTED) c.connectedGreen else c.accentRing.copy(alpha = 0.85f),
+                            )
+                        } else {
+                            WorkspaceComputerRing(vm.selectedDevice?.hardwareModel.orEmpty(), vm.status == DeviceStatus.CONNECTED)
+                        }
                     }
                 }
             } else {

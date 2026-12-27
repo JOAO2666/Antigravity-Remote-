@@ -1,12 +1,14 @@
 package moe.n4tsu.agyremote.ui.dots
 
-import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -36,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Delete
@@ -56,6 +59,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -89,6 +93,7 @@ import moe.n4tsu.agyremote.dots.DotActivityKind
 import moe.n4tsu.agyremote.dots.DotApprovalEntry
 import moe.n4tsu.agyremote.dots.DotApprovalStatus
 import moe.n4tsu.agyremote.dots.DotBackgroundWorker
+import moe.n4tsu.agyremote.dots.DotProfile
 import moe.n4tsu.agyremote.dots.DotRepository
 import moe.n4tsu.agyremote.dots.DotScheduleKind
 import moe.n4tsu.agyremote.dots.DotTask
@@ -107,6 +112,7 @@ import moe.n4tsu.agyremote.ui.components.glass
 import moe.n4tsu.agyremote.ui.components.glassBorderColor
 import moe.n4tsu.agyremote.ui.components.glassSource
 import moe.n4tsu.agyremote.ui.components.plainClickable
+import moe.n4tsu.agyremote.ui.components.readNormalizedAvatarBytes
 import moe.n4tsu.agyremote.ui.theme.AppType
 import moe.n4tsu.agyremote.ui.theme.Brand
 import moe.n4tsu.agyremote.ui.theme.LocalAppColors
@@ -120,7 +126,7 @@ import java.util.Locale
  * 0. Tarefas & Atividades (Hoje / Ontem / Anteriores)
  * 1. Histórico de aprovações
  * 2. Terminal local (or Tela do PC when paired with a PC)
- * 3. Identidade (SOUL & MEMORY cards)
+ * 3. Identidade (IDENTITY.md, SOUL.md & MEMORY.md full-screen pages)
  * 4. Email & Canal
  */
 @Composable
@@ -161,16 +167,19 @@ fun DotsHubSheet(
     var showVoicePicker by remember { mutableStateOf(false) }
     var showIdentityDialog by remember { mutableStateOf(false) }
     var showNewTask by remember { mutableStateOf(false) }
-    var editingDoc by remember { mutableStateOf<String?>(null) } // "soul" | "memory"
+    var showShareAvatar by remember { mutableStateOf(false) }
+    var activeDoc by remember { mutableStateOf<DotDocumentKind?>(null) }
+    var lastOpenedDoc by remember { mutableStateOf(DotDocumentKind.SOUL) }
+
+    BackHandler(enabled = activeDoc != null) {
+        activeDoc = null
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?.let { bytes -> repo.saveCustomAvatarBytes(bytes) }
-                }.getOrNull()
+                readNormalizedAvatarBytes(context, uri)?.let { bytes -> repo.saveCustomAvatarBytes(bytes) }
             }
             if (saved != null) {
                 vm.toast(if (isPt) "Avatar do Dot atualizado" else "Dot avatar updated")
@@ -188,28 +197,20 @@ fun DotsHubSheet(
         }
     }
 
-    fun shareSummary() {
-        val scheduledCount = tasks.count { it.enabled }
-        val text = buildString {
-            append("$effectiveName (AGY Dot)\n")
-            append(if (isPt) "Tarefas ativas: $scheduledCount\n" else "Active tasks: $scheduledCount\n")
-            activities.take(5).forEach {
-                append("• ${it.title}: ${it.summary}\n")
-            }
-        }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, effectiveName))
-        }
+    fun openDocument(kind: DotDocumentKind) {
+        lastOpenedDoc = kind
+        activeDoc = kind
     }
 
     ProvideGlass(null) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().glassSource().background(c.surface))
-            DotsBackdrop(isThinking = isThinking, modifier = Modifier.matchParentSize())
+            DotsBackdrop(
+                isThinking = isThinking,
+                hasMessages = true,
+                swellKey = revealKey,
+                modifier = Modifier.matchParentSize(),
+            )
 
             AppMenuHost(Modifier.fillMaxSize(), base = c.surface) {
                 Column(
@@ -219,7 +220,7 @@ fun DotsHubSheet(
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Top bar (X left, Share right — matching Muse layout)
+                    // Top bar (X left, Share Avatar right — matching Muse layout)
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -236,8 +237,8 @@ fun DotsHubSheet(
                         }
                         GlassCircleButton(
                             size = 44.dp,
-                            onClick = ::shareSummary,
-                            contentDescription = if (isPt) "Compartilhar" else "Share",
+                            onClick = { showShareAvatar = true },
+                            contentDescription = if (isPt) "Compartilhar meu avatar" else "Share my avatar",
                         ) {
                             Icon(Icons.Outlined.IosShare, null, Modifier.size(20.dp), tint = c.onSurface)
                         }
@@ -259,7 +260,7 @@ fun DotsHubSheet(
                             expanded = avatarMenuOpen,
                             onDismiss = { avatarMenuOpen = false },
                             align = AppMenuAlign.END,
-                            width = 230.dp,
+                            width = 236.dp,
                         ) {
                             item(
                                 title = if (isPt) "Mudar avatar" else "Change avatar",
@@ -275,6 +276,11 @@ fun DotsHubSheet(
                                 title = if (isPt) "Alterar voz" else "Change voice",
                                 icon = Icons.Outlined.GraphicEq,
                                 onClick = { showVoicePicker = true },
+                            )
+                            item(
+                                title = if (isPt) "Compartilhar avatar" else "Share avatar",
+                                icon = Icons.Outlined.IosShare,
+                                onClick = { showShareAvatar = true },
                             )
                         }
                     }
@@ -337,13 +343,13 @@ fun DotsHubSheet(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // Animated Tab Body
+                    // Animated Tab Body (right-to-left when advancing tabs)
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
                             val forward = targetState > initialState
-                            (slideInHorizontally { if (forward) it / 3 else -it / 3 } + fadeIn())
-                                .togetherWith(slideOutHorizontally { if (forward) -it / 3 else it / 3 } + fadeOut())
+                            (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (forward) it else -it } + fadeIn(tween(180)))
+                                .togetherWith(slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { if (forward) -it else it } + fadeOut(tween(150)))
                         },
                         label = "dotsHubTab",
                         modifier = Modifier
@@ -386,16 +392,18 @@ fun DotsHubSheet(
                                 vm = vm,
                                 isPt = isPt,
                                 onOpenTerminal = { onClose(); onOpenTerminal() },
-                                onOpenRemotePc = { onClose(); onOpenRemotePc() },
+                                onOpenRemotePc = { onOpenRemotePc() },
                             )
                             3 -> IdentitySoulMemoryTab(
                                 dotName = effectiveName,
                                 soulUpdatedAt = profile.soulUpdatedAt,
                                 memoryUpdatedAt = profile.memoryUpdatedAt,
+                                identityUpdatedAt = profile.identityUpdatedAt,
                                 isPt = isPt,
-                                onEditIdentity = { showIdentityDialog = true },
-                                onOpenSoul = { editingDoc = "soul" },
-                                onOpenMemory = { editingDoc = "memory" },
+                                onOpenIdentityDoc = { openDocument(DotDocumentKind.IDENTITY) },
+                                onOpenIdentitySettings = { showIdentityDialog = true },
+                                onOpenSoul = { openDocument(DotDocumentKind.SOUL) },
+                                onOpenMemory = { openDocument(DotDocumentKind.MEMORY) },
                             )
                             else -> EmailChannelTab(
                                 dotName = effectiveName,
@@ -412,7 +420,87 @@ fun DotsHubSheet(
                     }
                 }
             }
+
+            // Full-screen right-to-left Muse Markdown reader/editor for SOUL.md, MEMORY.md, and IDENTITY.md
+            AnimatedVisibility(
+                visible = activeDoc != null,
+                enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
+            ) {
+                val docKind = activeDoc ?: lastOpenedDoc
+                val initial = when (docKind) {
+                    DotDocumentKind.SOUL -> profile.soulText
+                    DotDocumentKind.MEMORY -> profile.memoryText
+                    DotDocumentKind.IDENTITY -> repo.effectiveIdentityText(accountName, isPt)
+                }
+                DotMarkdownDocumentScreen(
+                    kind = docKind,
+                    initialText = initial,
+                    isPt = isPt,
+                    isThinking = isThinking,
+                    onSave = { updated ->
+                        when (docKind) {
+                            DotDocumentKind.SOUL -> {
+                                repo.setSoul(updated)
+                                repo.recordActivity(
+                                    title = "SOUL.md",
+                                    summary = if (isPt) "Personalidade do Dot atualizada" else "Dot persona updated",
+                                    kind = DotActivityKind.MEMORY,
+                                )
+                            }
+                            DotDocumentKind.MEMORY -> {
+                                repo.setMemory(updated)
+                                repo.recordActivity(
+                                    title = "MEMORY.md",
+                                    summary = if (isPt) "Memória de longo prazo atualizada" else "Long-term memory updated",
+                                    kind = DotActivityKind.MEMORY,
+                                )
+                            }
+                            DotDocumentKind.IDENTITY -> {
+                                repo.setIdentity(updated)
+                                repo.recordActivity(
+                                    title = "IDENTITY.md",
+                                    summary = if (isPt) "Identidade do Dot atualizada" else "Dot identity updated",
+                                    kind = DotActivityKind.MEMORY,
+                                )
+                            }
+                        }
+                    },
+                    onResetOrClear = {
+                        when (docKind) {
+                            DotDocumentKind.SOUL -> {
+                                val def = if (isPt) DotProfile.DEFAULT_SOUL_TEXT_PT else DotProfile.DEFAULT_SOUL_TEXT_EN
+                                repo.setSoul(def)
+                                def
+                            }
+                            DotDocumentKind.MEMORY -> {
+                                val def = DotProfile.DEFAULT_MEMORY_TEXT_PT
+                                repo.setMemory(def)
+                                def
+                            }
+                            DotDocumentKind.IDENTITY -> {
+                                val def = DotProfile.defaultIdentityMarkdown(effectiveName, isPt)
+                                repo.setIdentity(def)
+                                def
+                            }
+                        }
+                    },
+                    onToast = { vm.toast(it) },
+                    onBack = { activeDoc = null },
+                )
+            }
         }
+    }
+
+    if (showShareAvatar) {
+        DotShareAvatarSheet(
+            dotName = effectiveName,
+            accountName = accountName,
+            avatarPath = effectiveAvatarPath,
+            isPt = isPt,
+            onToast = { vm.toast(it) },
+            onDismiss = { showShareAvatar = false },
+        )
     }
 
     if (showEditName) {
@@ -484,39 +572,6 @@ fun DotsHubSheet(
             onDismiss = { showNewTask = false },
         )
     }
-
-    when (editingDoc) {
-        "soul" -> DotDocumentEditorDialog(
-            title = "SOUL",
-            subtitle = if (isPt) "ACESSE COM CUIDADO · Persona e regras do Dot" else "ACCESS WITH CARE · Dot persona & rules",
-            initialText = profile.soulText,
-            isPt = isPt,
-            onSave = {
-                repo.setSoul(it)
-                repo.recordActivity(
-                    title = "SOUL",
-                    summary = if (isPt) "Personalidade do Dot atualizada" else "Dot persona updated",
-                    kind = DotActivityKind.MEMORY,
-                )
-            },
-            onDismiss = { editingDoc = null },
-        )
-        "memory" -> DotDocumentEditorDialog(
-            title = "MEMORY",
-            subtitle = if (isPt) "ACESSE COM CUIDADO · Fatos e lembranças persistentes" else "ACCESS WITH CARE · Persistent notes & memory",
-            initialText = profile.memoryText,
-            isPt = isPt,
-            onSave = {
-                repo.setMemory(it)
-                repo.recordActivity(
-                    title = "MEMORY",
-                    summary = if (isPt) "Memória persistente atualizada" else "Persistent memory updated",
-                    kind = DotActivityKind.MEMORY,
-                )
-            },
-            onDismiss = { editingDoc = null },
-        )
-    }
 }
 
 @Composable
@@ -544,7 +599,6 @@ private fun TasksAndActivityTab(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Collapsible "N tarefa programada" header
         Row(
             Modifier
                 .fillMaxWidth()
@@ -883,7 +937,6 @@ private fun TerminalOrPcTab(
                 .border(0.75.dp, glassBorderColor(), RoundedCornerShape(24.dp))
                 .plainClickable(onClick = if (isLocal) onOpenTerminal else onOpenRemotePc),
         ) {
-            // Mock window header dots matching Muse preview aesthetics
             Row(
                 Modifier
                     .padding(16.dp)
@@ -921,7 +974,6 @@ private fun TerminalOrPcTab(
                 }
             }
 
-            // Floating bottom-right action pill (matching Muse's "Abrir navegador ↗")
             GlassPillButton(
                 text = if (isLocal) {
                     if (isPt) "Abrir terminal" else "Open terminal"
@@ -967,8 +1019,10 @@ private fun IdentitySoulMemoryTab(
     dotName: String,
     soulUpdatedAt: Long,
     memoryUpdatedAt: Long,
+    identityUpdatedAt: Long,
     isPt: Boolean,
-    onEditIdentity: () -> Unit,
+    onOpenIdentityDoc: () -> Unit,
+    onOpenIdentitySettings: () -> Unit,
     onOpenSoul: () -> Unit,
     onOpenMemory: () -> Unit,
 ) {
@@ -980,16 +1034,24 @@ private fun IdentitySoulMemoryTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(dotName, style = AppType.sans(17f, FontWeight.Bold, c.onSurface))
 
-        GlassPillButton(
-            text = if (isPt) "Editar" else "Edit",
-            icon = Icons.Outlined.Edit,
-            onClick = onEditIdentity,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassPillButton(
+                text = if (isPt) "Editar IDENTITY.md" else "Edit IDENTITY.md",
+                icon = Icons.Outlined.Edit,
+                onClick = onOpenIdentityDoc,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
+            GlassPillButton(
+                text = if (isPt) "Avatar & 24h" else "Avatar & 24h",
+                icon = Icons.Outlined.Tune,
+                onClick = onOpenIdentitySettings,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
+        }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IdentityGradientCard(
@@ -1011,6 +1073,17 @@ private fun IdentitySoulMemoryTab(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        IdentityGradientCard(
+            title = "IDENTITY",
+            caption = if (isPt) "CARTÃO DE IDENTIDADE · NOME, VIBE E EMOJI" else "IDENTITY CARD · NAME, VIBE & EMOJI",
+            dateText = fmt.format(Date(identityUpdatedAt)),
+            icon = Icons.Outlined.Badge,
+            colors = listOf(Color(0xFF134E3A), Color(0xFF0B241E)),
+            onClick = onOpenIdentityDoc,
+            heightDp = 118,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -1022,12 +1095,13 @@ private fun IdentityGradientCard(
     icon: ImageVector,
     colors: List<Color>,
     onClick: () -> Unit,
+    heightDp: Int = 176,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(24.dp)
     Box(
         modifier
-            .height(176.dp)
+            .height(heightDp.dp)
             .clip(shape)
             .background(Brush.linearGradient(colors), shape)
             .border(0.75.dp, Color.White.copy(alpha = 0.22f), shape)
@@ -1036,7 +1110,7 @@ private fun IdentityGradientCard(
     ) {
         Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = AppType.sans(18f, FontWeight.Bold, Color.White))
-            Text(caption, style = AppType.mono(12f, color = Color.White.copy(alpha = 0.85f)), lineHeight = 16.sp)
+            Text(caption, style = AppType.mono(11.5f, color = Color.White.copy(alpha = 0.85f)), lineHeight = 15.5.sp)
         }
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth(),

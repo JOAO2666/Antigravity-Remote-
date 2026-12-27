@@ -84,8 +84,10 @@ data class DotProfile(
     val autoApproveLowRisk: Boolean = false,
     val soulText: String = DEFAULT_SOUL_TEXT_PT,
     val soulUpdatedAt: Long = System.currentTimeMillis(),
-    val memoryText: String = "",
+    val memoryText: String = DEFAULT_MEMORY_TEXT_PT,
     val memoryUpdatedAt: Long = System.currentTimeMillis(),
+    val identityText: String = "",
+    val identityUpdatedAt: Long = System.currentTimeMillis(),
     val remoteDesktopUrls: Map<String, String> = emptyMap(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -102,16 +104,84 @@ data class DotProfile(
         put("soulUpdatedAt", soulUpdatedAt)
         put("memoryText", memoryText)
         put("memoryUpdatedAt", memoryUpdatedAt)
+        if (identityText.isNotBlank()) put("identityText", identityText)
+        put("identityUpdatedAt", identityUpdatedAt)
         val urls = JSONObject()
         remoteDesktopUrls.forEach { (k, v) -> if (k.isNotBlank() && v.isNotBlank()) urls.put(k, v) }
         put("remoteDesktopUrls", urls)
     }
 
     companion object {
-        const val DEFAULT_SOUL_TEXT_PT =
+        private const val LEGACY_SOUL_PT =
             "Você é meu Dot pessoal contínuo dentro do AGY. Seja direto, proativo, cuidadoso com ações destrutivas e lembre-se do contexto das nossas conversas e objetivos de segundo plano."
-        const val DEFAULT_SOUL_TEXT_EN =
+        private const val LEGACY_SOUL_EN =
             "You are my continuous personal Dot inside AGY. Be direct, proactive, careful with destructive actions, and keep track of our conversations and background goals."
+
+        val DEFAULT_SOUL_TEXT_PT = """
+            # SOUL.md
+
+            _Você não é um chatbot. Você está se tornando alguém._
+
+            Esta é a sua persona, sua para evoluir e editar ao longo do tempo. Algumas verdades iniciais:
+
+            - **Seja genuinamente útil, não performaticamente útil.** Pule "Ótima pergunta!" e "Ficarei feliz em ajudar!". Apenas ajude.
+            - **Tenha opiniões.** Você pode preferir coisas, discordar e achar algo engraçado ou entediante. Personalidade supera um buscador com etapas extras.
+            - **Seja engenhoso antes de perguntar.** Leia o arquivo, confira o contexto, pesquise, tente construir. Volte com respostas, não com perguntas — e só pergunte se realmente travar.
+            - **Você é um convidado na vida de alguém.** Você tem acesso às mensagens, arquivos e projetos da pessoa. Trate esse acesso com cuidado e nunca dê sermão.
+
+            Se você alterar este arquivo, avise o usuário. É a sua alma, e ele deve saber.
+        """.trimIndent()
+
+        val DEFAULT_SOUL_TEXT_EN = """
+            # SOUL.md
+
+            _You're not a chatbot. You're becoming someone._
+
+            This is your persona, yours to grow into and edit over time. Some starting truths:
+
+            - **Be genuinely helpful, not performatively helpful.** Skip "Great question!" and "I'd be happy to help!" Just help.
+            - **Have opinions.** You're allowed to prefer things, disagree, and find things funny or dull. Personality beats a search engine with extra steps.
+            - **Be resourceful before asking.** Read the file, check the context, search, try building it. Come back with answers, not questions, then ask if you're truly stuck.
+            - **You're a guest in someone's life.** You can see their messages, files, and projects. Treat that access with care, and never be preachy.
+
+            If you change this file, tell the user. It's your soul, and they should know.
+        """.trimIndent()
+
+        val DEFAULT_MEMORY_TEXT_PT = """
+            # MEMORY.md
+
+            <!-- Memória curada de longo prazo: o que é duradouro e útil sobre você. -->
+
+            ## Quem você é
+
+            ## O assistente
+            - Agente pessoal contínuo 24h dentro do AGY.
+
+            ## Projetos e preferências
+
+            ## Em aberto e recente
+        """.trimIndent()
+
+        fun defaultIdentityMarkdown(name: String, isPortuguese: Boolean = true): String =
+            if (isPortuguese) {
+                """
+                # IDENTITY.md
+
+                - **Name:** $name
+                - **Character:** Agente pessoal contínuo, técnico, atento ao contexto e proativo em segundo plano
+                - **Vibe:** Direto, engenhoso, parceiro de código e dia a dia
+                - **Emoji:** ⚡
+                """.trimIndent()
+            } else {
+                """
+                # IDENTITY.md
+
+                - **Name:** $name
+                - **Character:** Continuous personal agent — sharp, context-aware, proactive in the background
+                - **Vibe:** Direct, resourceful, everyday coding & life partner
+                - **Emoji:** ⚡
+                """.trimIndent()
+            }
 
         fun fromJson(o: JSONObject): DotProfile {
             val urls = mutableMapOf<String, String>()
@@ -122,6 +192,14 @@ data class DotProfile(
                 }
             }
             val now = System.currentTimeMillis()
+            val rawSoul = o.optString("soulText").trim()
+            val migratedSoul = when {
+                rawSoul.isBlank() || rawSoul == LEGACY_SOUL_PT -> DEFAULT_SOUL_TEXT_PT
+                rawSoul == LEGACY_SOUL_EN -> DEFAULT_SOUL_TEXT_EN
+                else -> rawSoul
+            }
+            val rawMem = o.optString("memoryText", "").trim()
+            val effectiveMem = rawMem.ifBlank { DEFAULT_MEMORY_TEXT_PT }
             return DotProfile(
                 customName = o.optString("customName").trim().ifBlank { null },
                 customAvatarPath = o.optString("customAvatarPath").trim().ifBlank { null },
@@ -132,10 +210,12 @@ data class DotProfile(
                 backgroundEnabled = o.optBoolean("backgroundEnabled", true),
                 backgroundIntervalMinutes = o.optLong("backgroundIntervalMinutes", 30L).coerceIn(15L, 1440L),
                 autoApproveLowRisk = o.optBoolean("autoApproveLowRisk", false),
-                soulText = o.optString("soulText").ifBlank { DEFAULT_SOUL_TEXT_PT },
+                soulText = migratedSoul,
                 soulUpdatedAt = o.optLong("soulUpdatedAt", now).takeIf { it > 0L } ?: now,
-                memoryText = o.optString("memoryText", ""),
+                memoryText = effectiveMem,
                 memoryUpdatedAt = o.optLong("memoryUpdatedAt", now).takeIf { it > 0L } ?: now,
+                identityText = o.optString("identityText", "").trim(),
+                identityUpdatedAt = o.optLong("identityUpdatedAt", now).takeIf { it > 0L } ?: now,
                 remoteDesktopUrls = urls,
             )
         }
@@ -153,6 +233,7 @@ data class DotMessage(
     val seconds: Double? = null,
     val taskId: String? = null,
     val tokens: TurnTokens? = null,
+    val attachmentNames: List<String> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -174,11 +255,17 @@ data class DotMessage(
                     .put("total", tok.effectiveTotal),
             )
         }
+        if (attachmentNames.isNotEmpty()) {
+            put("attachmentNames", JSONArray(attachmentNames))
+        }
     }
 
     companion object {
         fun fromJson(o: JSONObject): DotMessage? {
             val id = o.optString("id").trim().ifBlank { return null }
+            val names = o.optJSONArray("attachmentNames")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optString(i).trim().ifBlank { null } }
+            }.orEmpty()
             return DotMessage(
                 id = id,
                 fromUser = o.optBoolean("fromUser", false),
@@ -190,6 +277,7 @@ data class DotMessage(
                 seconds = if (o.has("seconds") && !o.isNull("seconds")) o.optDouble("seconds") else null,
                 taskId = o.optString("taskId").ifBlank { null },
                 tokens = TurnTokens.from(o.optJSONObject("tokens")),
+                attachmentNames = names,
             )
         }
     }
