@@ -115,7 +115,9 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeLocalAuthRequest() { localAuthRequested = false }
     fun requestOpenDots() { dotsOpenRequested = true }
     fun consumeOpenDotsRequest() { dotsOpenRequested = false }
-    var userDisplayName by mutableStateOf(appSettings.userDisplayName.value); private set
+    var userDisplayName by mutableStateOf(
+        appSettings.userDisplayName.value?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+    ); private set
     var homePromptIndex by mutableStateOf(advanceHomePromptIndex()); private set
     private fun advanceHomePromptIndex(): Int {
         val next = (store.homePromptIndex + 1).mod(moe.n4tsu.agyremote.ui.chat.HomePrompts.COUNT)
@@ -139,15 +141,20 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
                     com.androidworkspace.runtime.AuthManager(ctx).hasSavedCredentials(home)
                 }.getOrDefault(false)
             }
+            val currentName = appSettings.userDisplayName.value
+            val poisoned = !currentName.isNullOrBlank() &&
+                !com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(currentName)
             val hasAvatarFile = com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(
                 appSettings.userAvatarPath.value
             )
-            val allowNet = forceNetwork || (hasCreds && (userDisplayName.isNullOrBlank() || !hasAvatarFile))
+            val allowNet = forceNetwork || poisoned || (hasCreds && (userDisplayName.isNullOrBlank() || !hasAvatarFile))
             val profile = runCatching {
                 com.androidworkspace.runtime.AccountProfileResolver.resolve(ctx, allowNetwork = allowNet)
             }.getOrNull()
-            val resolved = profile?.displayName?.trim()?.ifBlank { null }
+            val resolved = profile?.displayName?.trim()
+                ?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
                 ?: appSettings.userDisplayName.value
+                    ?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
             if (resolved != userDisplayName) userDisplayName = resolved
             if (!resolved.isNullOrBlank()) {
                 runCatching {
@@ -177,7 +184,8 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         clientEndpointId = id?.optString("endpoint_id").orEmpty()
         viewModelScope.launch {
             appSettings.userDisplayName.collect { name ->
-                if (name != userDisplayName) userDisplayName = name
+                val clean = name?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+                if (clean != userDisplayName) userDisplayName = clean
             }
         }
     }

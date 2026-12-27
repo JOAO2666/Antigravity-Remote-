@@ -124,4 +124,21 @@ class AccountProfileAvatarTest {
         assertFalse(AccountProfileResolver.isSupportedImageBytes(html))
         assertFalse(AccountProfileResolver.isSupportedImageBytes(byteArrayOf(1, 2, 3)))
     }
+
+    @Test
+    fun rejectsPluginAndMarketplaceSlugsAsAccountDisplayName() {
+        assertFalse(AccountProfileResolver.isValidAccountDisplayName("antigravity-plugins-official"))
+        assertFalse(AccountProfileResolver.isValidAccountDisplayName("google-cloud-sdk"))
+        assertFalse(AccountProfileResolver.isValidAccountDisplayName("my-custom-marketplace"))
+        assertFalse(AccountProfileResolver.isValidAccountDisplayName("plugin.json"))
+        assertTrue(AccountProfileResolver.isValidAccountDisplayName("João Emanuel"))
+        assertTrue(AccountProfileResolver.isValidAccountDisplayName("Ana-Paula"))
+        assertTrue(AccountProfileResolver.isValidAccountDisplayName("Maria Silva"))
+
+        val home = tempFolder.newFolder("home_plugins")
+        val pluginDir = File(home, ".gemini/antigravity/plugins/marketplaces").apply { mkdirs() }
+        File(pluginDir, "marketplace.json").writeText("""{"name":"antigravity-plugins-official"}""")
+        val resolved = AccountProfileResolver.resolveFromFiles(home)
+        assertNull(resolved?.displayName)
+    }
 }

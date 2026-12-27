@@ -99,7 +99,11 @@ fun ZeroStateView(
     val isPt = remember(context, vm.appLanguage) {
         com.androidworkspace.ui.i18n.AppLocalization.isPortuguese(context)
     }
-    val name = remember(vm.userDisplayName) { HomePrompts.formatShortDisplayName(vm.userDisplayName) }
+    val name = remember(vm.userDisplayName) {
+        HomePrompts.formatShortDisplayName(
+            vm.userDisplayName?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+        )
+    }
     val prompt = remember(vm.homePromptIndex, isPt) { HomePrompts.resolve(vm.homePromptIndex, null, isPt) }
     val greetingFont = remember {
         FontFamily(Font(R.font.product_sans_regular), Font(R.font.product_sans_bold, FontWeight.Bold))

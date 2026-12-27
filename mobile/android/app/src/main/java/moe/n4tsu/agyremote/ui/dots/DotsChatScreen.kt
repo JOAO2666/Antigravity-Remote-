@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,12 +78,14 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,7 +99,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -105,8 +110,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.androidworkspace.runtime.AccountProfileResolver
 import com.androidworkspace.service.voice.LiveVoiceRuntimeBridge
 import com.androidworkspace.ui.i18n.AppLocalization
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -133,14 +141,17 @@ import moe.n4tsu.agyremote.ui.components.AppMenuAlign
 import moe.n4tsu.agyremote.ui.components.AppMenuHost
 import moe.n4tsu.agyremote.ui.components.GlassCircleButton
 import moe.n4tsu.agyremote.ui.components.GlassPillButton
+import moe.n4tsu.agyremote.ui.components.LocalGlassBackdrop
 import moe.n4tsu.agyremote.ui.components.Melt
 import moe.n4tsu.agyremote.ui.components.ProvideGlass
+import moe.n4tsu.agyremote.ui.components.barEdgeFade
 import moe.n4tsu.agyremote.ui.components.glass
 import moe.n4tsu.agyremote.ui.components.glassBorderColor
 import moe.n4tsu.agyremote.ui.components.glassSource
 import moe.n4tsu.agyremote.ui.components.liquidSquish
 import moe.n4tsu.agyremote.ui.components.plainClickable
 import moe.n4tsu.agyremote.ui.components.readNormalizedAvatarBytes
+import moe.n4tsu.agyremote.ui.components.reportEdge
 import moe.n4tsu.agyremote.ui.sheets.AddSheet
 import moe.n4tsu.agyremote.ui.sheets.ModelPickerSheet
 import moe.n4tsu.agyremote.ui.theme.AppType
@@ -155,6 +166,7 @@ import moe.n4tsu.agyremote.ui.workspace.SlashBar
 import moe.n4tsu.agyremote.ui.workspace.atQuery
 import moe.n4tsu.agyremote.ui.workspace.compactTitle
 import moe.n4tsu.agyremote.ui.workspace.defaultModes
+import moe.n4tsu.agyremote.ui.workspace.readableWidth
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -192,7 +204,7 @@ fun DotsChatScreen(
     val tasks by repo.tasks.collectAsState()
     val liveVoiceState by LiveVoiceRuntimeBridge.voiceState.collectAsState()
 
-    val accountName = vm.userDisplayName
+    val accountName = vm.userDisplayName?.takeIf { AccountProfileResolver.isValidAccountDisplayName(it) }
     val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
     val effectiveName = remember(profile.customName, accountName) { repo.effectiveName(accountName) }
     val effectiveAvatarPath = remember(profile.customAvatarPath, accountAvatarPath) { repo.effectiveAvatarPath(accountAvatarPath) }
@@ -435,244 +447,294 @@ fun DotsChatScreen(
         )
     }
 
-    ProvideGlass(null) {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.matchParentSize().glassSource().background(c.surface))
-            // Normal AGY chat aurora curtains + green AuroraRibbons + thinking HeaderGlow (freezes when done).
-            DotsBackdrop(
-                isThinking = isThinking,
-                keyboardUp = keyboardUp,
-                keyboardHeight = imeBottom,
-                typingTick = dotsComposer.typingTick,
-                hasMessages = messages.isNotEmpty(),
-                swellKey = revealTick,
-                modifier = Modifier.matchParentSize(),
-            )
+    val dotsHaze = remember { HazeState() }
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var composerHeight by remember { mutableIntStateOf(0) }
+    var composerTop by remember { mutableFloatStateOf(0f) }
 
-            AppMenuHost(Modifier.fillMaxSize(), base = c.surface) {
-                Column(
+    ProvideGlass(dotsHaze) {
+        AppMenuHost(Modifier.fillMaxSize(), base = c.surface) {
+            Box(Modifier.fillMaxSize()) {
+                // Everything recorded behind the floating Liquid Glass header pills, ModePill, and Composer plate.
+                Box(
                     Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
-                        .imePadding()
-                        .navigationBarsPadding(),
+                        .hazeSource(dotsHaze)
+                        .glassSource()
+                        .background(c.surface),
                 ) {
-                    // Header with Back, Animated Dot Identity Capsule, Model Selector, and Hub button
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GlassCircleButton(
-                            size = Metrics.HEADER_BUTTON.dp,
-                            onClick = onClose,
-                            contentDescription = if (isPt) "Voltar" else "Back",
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(20.dp), tint = c.onSurface)
-                        }
+                    // Prevent controls inside the recorded layer from sampling themselves.
+                    CompositionLocalProvider(LocalGlassBackdrop provides null) {
+                        // Normal AGY chat aurora curtains + green AuroraRibbons + thinking HeaderGlow (freezes when done).
+                        DotsBackdrop(
+                            isThinking = isThinking,
+                            keyboardUp = keyboardUp,
+                            keyboardHeight = imeBottom,
+                            typingTick = dotsComposer.typingTick,
+                            hasMessages = messages.isNotEmpty(),
+                            swellKey = revealTick,
+                            modifier = Modifier.fillMaxSize(),
+                        )
 
-                        // Dot Identity Capsule (tap -> right-to-left Hub + photo animation; hold -> quick edit)
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            Row(
+                        // Infinite continuous conversation or empty greeting
+                        if (messages.isEmpty()) {
+                            Column(
                                 Modifier
-                                    .clip(CircleShape)
-                                    .glass(CircleShape)
-                                    .combinedClickable(
-                                        onClick = ::openHubWithAnimation,
-                                        onLongClick = {
-                                            Haptics.light(context)
-                                            showLongPressMenu = true
-                                        },
+                                    .fillMaxSize()
+                                    .readableWidth()
+                                    .imePadding()
+                                    .navigationBarsPadding()
+                                    .padding(
+                                        top = statusTop + Metrics.HEADER_HEIGHT.dp + 12.dp,
+                                        bottom = with(density) { composerHeight.toDp() } + 8.dp,
                                     )
-                                    .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
                                 DotAvatar(
                                     avatarPath = effectiveAvatarPath,
                                     displayName = effectiveName,
-                                    size = 33.dp,
+                                    size = 96.dp,
                                     isThinking = isThinking,
                                     revealKey = revealTick,
+                                    showEditBadge = true,
+                                    onClick = ::openHubWithAnimation,
+                                    onLongClick = { showLongPressMenu = true },
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                Spacer(Modifier.height(14.dp))
+                                val greetName = HomePrompts.formatShortDisplayName(accountName)
+                                    ?: HomePrompts.formatShortDisplayName(effectiveName)
+                                    ?: effectiveName
+                                val greet = if (isPt) "Olá, $greetName" else "Hello, $greetName"
+                                Text(greet, style = AppType.sans(25f, FontWeight.Bold, c.onSurface), textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(6.dp))
+                                if (!keyboardUp) {
                                     Text(
-                                        effectiveName,
-                                        style = AppType.sans(14.5f, FontWeight.SemiBold, c.onSurface),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        if (isPt) {
+                                            "Chat infinito com memória contínua (MEMORY.md & SOUL.md) e execução 24h em segundo plano."
+                                        } else {
+                                            "Infinite chat with continuous memory (MEMORY.md & SOUL.md) and 24/7 background goals."
+                                        },
+                                        style = AppType.sans(14f, color = c.onSurfaceVariant),
+                                        textAlign = TextAlign.Center,
                                     )
-                                    val sub = when {
-                                        isThinking && liveStatus.isNotBlank() -> liveStatus
-                                        isThinking -> if (isPt) "Pensando…" else "Thinking…"
-                                        tasks.any { it.enabled } -> if (isPt) "24h · ${tasks.count { it.enabled }} ativa(s)" else "24h · ${tasks.count { it.enabled }} active"
-                                        else -> if (isPt) "Toque · Segure p/ editar" else "Tap · Hold to edit"
+                                    Spacer(Modifier.height(18.dp))
+                                    val starters = if (isPt) {
+                                        listOf(
+                                            "Agendar um objetivo 24h" to { showNewTask = true },
+                                            "Resumir o status do meu projeto" to { sendPrompt("Faça um resumo rápido do status atual deste projeto.") },
+                                            "Abrir SOUL e MEMORY" to ::openHubWithAnimation,
+                                        )
+                                    } else {
+                                        listOf(
+                                            "Schedule a 24h goal" to { showNewTask = true },
+                                            "Summarize my project status" to { sendPrompt("Give me a quick summary of this project's current status.") },
+                                            "Open SOUL & MEMORY" to ::openHubWithAnimation,
+                                        )
                                     }
-                                    Text(
-                                        sub,
-                                        style = AppType.sans(
-                                            10.5f,
-                                            color = if (isThinking) Brand.mint else c.onSurfaceVariant,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        starters.forEach { (label, action) ->
+                                            GlassPillButton(text = label, onClick = action)
+                                        }
+                                    }
                                 }
                             }
-
-                            AppMenu(
-                                expanded = showLongPressMenu,
-                                onDismiss = { showLongPressMenu = false },
-                                align = AppMenuAlign.START,
-                                width = 236.dp,
+                        } else {
+                            val composerDp = with(density) { composerHeight.toDp() }
+                            val headerEdge = with(density) { (statusTop + Metrics.HEADER_HEIGHT.dp + 12.dp).toPx() }
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .align(Alignment.TopCenter)
+                                    .readableWidth()
+                                    .barEdgeFade(headerEdge, composerTop.takeIf { it > 0f }),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = statusTop + Metrics.HEADER_HEIGHT.dp + 22.dp,
+                                    bottom = composerDp + 18.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                item(if (isPt) "Mudar avatar" else "Change avatar", Icons.Outlined.PersonOutline) {
-                                    runCatching {
-                                        avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                if (hasOlder) {
+                                    item(key = "load-older") {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                                            GlassPillButton(
+                                                text = if (isPt) "Carregar anteriores" else "Load older",
+                                                onClick = { repo.loadOlderMessages() },
+                                            )
+                                        }
                                     }
                                 }
-                                item(if (isPt) "Editar nome" else "Edit name", Icons.Outlined.TextFields) {
-                                    showEditName = true
-                                }
-                                item(if (isPt) "Alterar voz" else "Change voice", Icons.Outlined.GraphicEq) {
-                                    showVoicePicker = true
-                                }
-                                item(if (isPt) "Opções do Dot" else "Dot options", Icons.Outlined.Schedule) {
-                                    showIdentityDialog = true
-                                }
-                                if (!profile.customName.isNullOrBlank() || !profile.customAvatarPath.isNullOrBlank()) {
-                                    section()
-                                    item(if (isPt) "Restaurar da conta Google" else "Restore from Google", Icons.Outlined.Restore) {
-                                        repo.resetIdentityToAccount()
-                                        vm.toast(if (isPt) "Identidade restaurada" else "Identity restored")
-                                    }
+                                items(messages, key = { it.id }) { msg ->
+                                    DotMessageBubble(msg = msg, dotName = effectiveName, isPt = isPt)
                                 }
                             }
                         }
 
-                        // Model & Effort Selector Pill directly inside Dots header
-                        val modelLabel = vm.selectedModel?.compactTitle ?: (if (isPt) "Modelo" else "Model")
-                        val effortLabel = vm.selectedEffort?.name?.takeIf { vm.isLocalSelected }
-                        Row(
+                        // Subtle header fade over scrolling messages (matching main chat).
+                        Box(
                             Modifier
-                                .height(Metrics.HEADER_BUTTON.dp)
-                                .clip(CircleShape)
-                                .glass(CircleShape)
-                                .plainClickable {
-                                    Haptics.light(context)
-                                    showModelSheet = true
-                                }
-                                .padding(horizontal = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (vm.status == DeviceStatus.CONNECTED) {
-                                Box(Modifier.size(6.dp).background(c.connectedGreen, CircleShape))
-                            }
-                            Text(
-                                text = if (!effortLabel.isNullOrBlank()) "$modelLabel · $effortLabel" else modelLabel,
-                                style = AppType.sans(12.5f, FontWeight.Medium, c.onSurface),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 108.dp),
-                            )
-                            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(14.dp), tint = c.onSurfaceVariant)
-                        }
+                                .fillMaxWidth()
+                                .height(statusTop + Metrics.HEADER_HEIGHT.dp + 26.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to c.surface,
+                                        0.55f to c.surface.copy(alpha = 0.85f),
+                                        1f to c.surface.copy(alpha = 0f),
+                                    ),
+                                ),
+                        )
+                    }
+                }
 
-                        GlassCircleButton(
-                            size = Metrics.HEADER_BUTTON.dp,
-                            onClick = ::openHubWithAnimation,
-                            contentDescription = if (isPt) "Abrir painel do Dot" else "Open Dot hub",
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, null, Modifier.size(20.dp), tint = c.onSurface)
-                        }
+                // Floating Header with real Liquid Glass capsules
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GlassCircleButton(
+                        size = Metrics.HEADER_BUTTON.dp,
+                        onClick = onClose,
+                        contentDescription = if (isPt) "Voltar" else "Back",
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(20.dp), tint = c.onSurface)
                     }
 
-                    // Infinite continuous conversation or empty greeting
-                    if (messages.isEmpty()) {
-                        Column(
+                    // Dot Identity Capsule (tap -> right-to-left Hub + photo animation; hold -> quick edit)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Row(
                             Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                                .glass(CircleShape)
+                                .combinedClickable(
+                                    onClick = ::openHubWithAnimation,
+                                    onLongClick = {
+                                        Haptics.light(context)
+                                        showLongPressMenu = true
+                                    },
+                                )
+                                .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             DotAvatar(
                                 avatarPath = effectiveAvatarPath,
                                 displayName = effectiveName,
-                                size = 96.dp,
+                                size = 33.dp,
                                 isThinking = isThinking,
                                 revealKey = revealTick,
-                                showEditBadge = true,
-                                onClick = ::openHubWithAnimation,
-                                onLongClick = { showLongPressMenu = true },
                             )
-                            Spacer(Modifier.height(14.dp))
-                            val greet = HomePrompts.formatShortDisplayName(accountName)?.let {
-                                if (isPt) "Olá, $it" else "Hello, $it"
-                            } ?: effectiveName
-                            Text(greet, style = AppType.sans(25f, FontWeight.Bold, c.onSurface), textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(6.dp))
-                            if (!keyboardUp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                 Text(
-                                    if (isPt) {
-                                        "Chat infinito com memória contínua (MEMORY.md & SOUL.md) e execução 24h em segundo plano."
-                                    } else {
-                                        "Infinite chat with continuous memory (MEMORY.md & SOUL.md) and 24/7 background goals."
-                                    },
-                                    style = AppType.sans(14f, color = c.onSurfaceVariant),
-                                    textAlign = TextAlign.Center,
+                                    effectiveName,
+                                    style = AppType.sans(14.5f, FontWeight.SemiBold, c.onSurface),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.height(18.dp))
-                                val starters = if (isPt) {
-                                    listOf(
-                                        "Agendar um objetivo 24h" to { showNewTask = true },
-                                        "Resumir o status do meu projeto" to { sendPrompt("Faça um resumo rápido do status atual deste projeto.") },
-                                        "Abrir SOUL e MEMORY" to ::openHubWithAnimation,
-                                    )
-                                } else {
-                                    listOf(
-                                        "Schedule a 24h goal" to { showNewTask = true },
-                                        "Summarize my project status" to { sendPrompt("Give me a quick summary of this project's current status.") },
-                                        "Open SOUL & MEMORY" to ::openHubWithAnimation,
-                                    )
+                                val sub = when {
+                                    isThinking && liveStatus.isNotBlank() -> liveStatus
+                                    isThinking -> if (isPt) "Pensando…" else "Thinking…"
+                                    tasks.any { it.enabled } -> if (isPt) "24h · ${tasks.count { it.enabled }} ativa(s)" else "24h · ${tasks.count { it.enabled }} active"
+                                    else -> if (isPt) "Toque · Segure p/ editar" else "Tap · Hold to edit"
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    starters.forEach { (label, action) ->
-                                        GlassPillButton(text = label, onClick = action)
-                                    }
-                                }
+                                Text(
+                                    sub,
+                                    style = AppType.sans(
+                                        10.5f,
+                                        color = if (isThinking) Brand.mint else c.onSurfaceVariant,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+
+                        AppMenu(
+                            expanded = showLongPressMenu,
+                            onDismiss = { showLongPressMenu = false },
+                            align = AppMenuAlign.START,
+                            width = 236.dp,
                         ) {
-                            if (hasOlder) {
-                                item(key = "load-older") {
-                                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                        GlassPillButton(
-                                            text = if (isPt) "Carregar anteriores" else "Load older",
-                                            onClick = { repo.loadOlderMessages() },
-                                        )
-                                    }
+                            item(if (isPt) "Mudar avatar" else "Change avatar", Icons.Outlined.PersonOutline) {
+                                runCatching {
+                                    avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 }
                             }
-                            items(messages, key = { it.id }) { msg ->
-                                DotMessageBubble(msg = msg, dotName = effectiveName, isPt = isPt)
+                            item(if (isPt) "Editar nome" else "Edit name", Icons.Outlined.TextFields) {
+                                showEditName = true
+                            }
+                            item(if (isPt) "Alterar voz" else "Change voice", Icons.Outlined.GraphicEq) {
+                                showVoicePicker = true
+                            }
+                            item(if (isPt) "Opções do Dot" else "Dot options", Icons.Outlined.Schedule) {
+                                showIdentityDialog = true
+                            }
+                            if (!profile.customName.isNullOrBlank() || !profile.customAvatarPath.isNullOrBlank()) {
+                                section()
+                                item(if (isPt) "Restaurar da conta Google" else "Restore from Google", Icons.Outlined.Restore) {
+                                    repo.resetIdentityToAccount()
+                                    vm.toast(if (isPt) "Identidade restaurada" else "Identity restored")
+                                }
                             }
                         }
                     }
 
-                    // Full-featured Liquid Glass Composer matching normal AGY chat
+                    // Model & Effort Selector Pill directly inside Dots header
+                    val modelLabel = vm.selectedModel?.compactTitle ?: (if (isPt) "Modelo" else "Model")
+                    val effortLabel = vm.selectedEffort?.name?.takeIf { vm.isLocalSelected }
+                    Row(
+                        Modifier
+                            .height(Metrics.HEADER_BUTTON.dp)
+                            .glass(CircleShape)
+                            .plainClickable {
+                                Haptics.light(context)
+                                showModelSheet = true
+                            }
+                            .padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (vm.status == DeviceStatus.CONNECTED) {
+                            Box(Modifier.size(6.dp).background(c.connectedGreen, CircleShape))
+                        }
+                        Text(
+                            text = if (!effortLabel.isNullOrBlank()) "$modelLabel · $effortLabel" else modelLabel,
+                            style = AppType.sans(12.5f, FontWeight.Medium, c.onSurface),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 108.dp),
+                        )
+                        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(14.dp), tint = c.onSurfaceVariant)
+                    }
+
+                    GlassCircleButton(
+                        size = Metrics.HEADER_BUTTON.dp,
+                        onClick = ::openHubWithAnimation,
+                        contentDescription = if (isPt) "Abrir painel do Dot" else "Open Dot hub",
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, null, Modifier.size(20.dp), tint = c.onSurface)
+                    }
+                }
+
+                // Floating Bottom Composer with real Liquid Glass refracting the aurora curves & messages
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .readableWidth()
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .onSizeChanged { composerHeight = it.height }
+                        .reportEdge(bottom = false) { composerTop = it },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     DotsFullComposer(
                         vm = vm,
                         state = dotsComposer,
@@ -688,45 +750,45 @@ fun DotsChatScreen(
                     )
                 }
             }
-
-            // Full-screen Muse-style 5-tab Dot Hub overlay — RIGHT-TO-LEFT animation + photo reveal!
-            AnimatedVisibility(
-                visible = showHub,
-                enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
-                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
-            ) {
-                DotsHubSheet(
-                    vm = vm,
-                    repo = repo,
-                    isThinking = isThinking,
-                    revealKey = hubRevealTick,
-                    onClose = { showHub = false },
-                    onOpenTerminal = { onOpenTool("terminal") },
-                    onOpenRemotePc = { showRemotePc = true },
-                    onOpenPlugins = { onOpenTool("plugins") },
-                    onAnswerPendingApproval = ::answerPendingApproval,
-                )
-            }
-
-            // Paired PC control panel overlay — RIGHT-TO-LEFT animation
-            AnimatedVisibility(
-                visible = showRemotePc,
-                enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
-                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
-            ) {
-                DotsRemotePcScreen(
-                    vm = vm,
-                    repo = repo,
-                    onOpenChat = { id ->
-                        showRemotePc = false
-                        showHub = false
-                        onClose()
-                        onOpenChat(id)
-                    },
-                    onBack = { showRemotePc = false },
-                )
-            }
         }
+    }
+
+    // Full-screen Muse-style 5-tab Dot Hub overlay — RIGHT-TO-LEFT animation + photo reveal!
+    AnimatedVisibility(
+        visible = showHub,
+        enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+        exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
+    ) {
+        DotsHubSheet(
+            vm = vm,
+            repo = repo,
+            isThinking = isThinking,
+            revealKey = hubRevealTick,
+            onClose = { showHub = false },
+            onOpenTerminal = { onOpenTool("terminal") },
+            onOpenRemotePc = { showRemotePc = true },
+            onOpenPlugins = { onOpenTool("plugins") },
+            onAnswerPendingApproval = ::answerPendingApproval,
+        )
+    }
+
+    // Paired PC control panel overlay — RIGHT-TO-LEFT animation
+    AnimatedVisibility(
+        visible = showRemotePc,
+        enter = slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+        exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)),
+    ) {
+        DotsRemotePcScreen(
+            vm = vm,
+            repo = repo,
+            onOpenChat = { id ->
+                showRemotePc = false
+                showHub = false
+                onClose()
+                onOpenChat(id)
+            },
+            onBack = { showRemotePc = false },
+        )
     }
 
     if (showAddSheet) {

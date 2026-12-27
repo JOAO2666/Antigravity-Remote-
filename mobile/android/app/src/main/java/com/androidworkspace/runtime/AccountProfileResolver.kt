@@ -105,10 +105,54 @@ object AccountProfileResolver {
         ".config/gslides"
     )
 
-    private val EXCLUDED_DIR_NAMES = setOf("brain", "logs", "bin", "tmp", "node_modules", "workspaces", "workspace")
+    private val EXCLUDED_DIR_NAMES = setOf(
+        "brain", "logs", "bin", "tmp", "node_modules", "workspaces", "workspace",
+        "plugins", "plugin", "plugin_data", "marketplaces", "marketplace",
+        "extensions", "skills", "mcp", "agents", "hooks", "commands",
+        "prompts", "themes", "history", "sessions", "conversations", "cache", "backups"
+    )
+
+    private val MACHINE_SLUG_KEYWORDS = listOf(
+        "antigravity", "plugins-official", "plugin-official", "-official", "marketplace",
+        "plugin_data", "mcp-server", "gemini-cli", "opencode", "android-workspace",
+        "agy-remote", "agyremote", "default-plugin", "claude-code", "codex-cli",
+        "google-cloud-sdk", "plugins"
+    )
+    private val HYPHENATED_SLUG_PATTERN = Regex("""^[a-z0-9]+(?:[-_][a-z0-9]+){2,}$""")
+    private val ALLOWED_PROFILE_FILE_NAMES = setOf(
+        "credential-user-scope",
+        "antigravity-oauth-token",
+        "oauth_creds.json",
+        "google_accounts.json",
+        "account.json",
+        "user.json",
+        "profile.json",
+        "auth.json",
+        "token.json",
+    )
 
     internal fun hasValidCachedAvatar(path: String?): Boolean =
         !path.isNullOrBlank() && File(path).let { it.isFile && it.length() > 32L }
+
+    /**
+     * Rejects plugin/marketplace/system slugs (such as `antigravity-plugins-official`)
+     * so they are never persisted or displayed as the user's account name.
+     */
+    fun isValidAccountDisplayName(raw: String?): Boolean {
+        val v = raw?.trim()?.replace(Regex("""\s+"""), " ") ?: return false
+        if (v.length < 2 || v.length > 80) return false
+        if (v.contains('@') || v.contains("http://", ignoreCase = true) || v.contains("https://", ignoreCase = true)) {
+            return false
+        }
+        val lower = v.lowercase(Locale.ROOT)
+        if (MACHINE_SLUG_KEYWORDS.any { lower.contains(it) }) return false
+        if (!v.contains(' ') && HYPHENATED_SLUG_PATTERN.matches(v)) return false
+        if (lower.endsWith(".json") || lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".toml")) {
+            return false
+        }
+        if (v.contains('/') || v.contains('\\')) return false
+        return true
+    }
 
     suspend fun resolve(context: Context, allowNetwork: Boolean = true): AccountProfile? =
         withContext(Dispatchers.IO) {
@@ -118,25 +162,32 @@ object AccountProfileResolver {
             val extraDirs = listOf(File(appCtx.filesDir, "alpine/root"), appCtx.filesDir)
             val roots = uniqueRoots(homeDir, extraDirs)
 
+            // Auto-heal any poisoned plugin/marketplace slug persisted by an earlier build.
+            val currentStoredName = appSettings.userDisplayName.value
+            if (!currentStoredName.isNullOrBlank() && !isValidAccountDisplayName(currentStoredName)) {
+                appSettings.setManualUserDisplayName(null)
+            }
+
             val avatarMissing = !hasValidCachedAvatar(appSettings.userAvatarPath.value)
             if (avatarMissing && !appSettings.userAvatarPath.value.isNullOrBlank()) {
                 appSettings.setUserAvatarPath(null)
             }
 
-            if (appSettings.isUserDisplayNameManual.value && !appSettings.userDisplayName.value.isNullOrBlank()) {
+            val healedStoredName = appSettings.userDisplayName.value?.takeIf { isValidAccountDisplayName(it) }
+            if (appSettings.isUserDisplayNameManual.value && !healedStoredName.isNullOrBlank()) {
                 if (allowNetwork && avatarMissing) {
                     val fileAvatar = resolveFromFiles(homeDir, extraDirs)?.avatarUrl
                     val avatarUrl = fileAvatar ?: lookupRemoteProfile(appCtx, homeDir, extraDirs, roots)?.avatarUrl
                     if (!avatarUrl.isNullOrBlank()) {
                         downloadAndCacheAvatar(appCtx, avatarUrl)?.let { appSettings.setUserAvatarPath(it) }
                     }
-                    return@withContext AccountProfile(appSettings.userDisplayName.value, appSettings.userAccountEmail.value, avatarUrl)
+                    return@withContext AccountProfile(healedStoredName, appSettings.userAccountEmail.value, avatarUrl)
                 }
-                return@withContext AccountProfile(appSettings.userDisplayName.value, appSettings.userAccountEmail.value)
+                return@withContext AccountProfile(healedStoredName, appSettings.userAccountEmail.value)
             }
 
             val fromFiles = resolveFromFiles(homeDir, extraDirs)
-            val fileDisplayName = fromFiles?.displayName?.trim()?.ifBlank { null }
+            val fileDisplayName = fromFiles?.displayName?.trim()?.takeIf { isValidAccountDisplayName(it) }
             val fileEmail = fromFiles?.email?.trim()?.ifBlank { null }
             var resolvedAvatarUrl = fromFiles?.avatarUrl?.trim()?.ifBlank { null }
 
@@ -157,14 +208,15 @@ object AccountProfileResolver {
             if (allowNetwork) {
                 val remote = lookupRemoteProfile(appCtx, homeDir, extraDirs, roots)
                 if (remote != null) {
-                    if (resolvedName.isNullOrBlank()) resolvedName = remote.displayName
+                    val remoteName = remote.displayName?.takeIf { isValidAccountDisplayName(it) }
+                    if (resolvedName.isNullOrBlank()) resolvedName = remoteName
                     if (resolvedEmail.isNullOrBlank()) resolvedEmail = remote.email
                     if (resolvedAvatarUrl.isNullOrBlank()) resolvedAvatarUrl = remote.avatarUrl
                 }
             }
 
             if (resolvedName.isNullOrBlank()) {
-                resolvedName = findGitConfigName(roots)
+                resolvedName = findGitConfigName(roots)?.takeIf { isValidAccountDisplayName(it) }
             }
 
             if (allowNetwork && avatarMissing && !resolvedAvatarUrl.isNullOrBlank()) {
@@ -176,9 +228,9 @@ object AccountProfileResolver {
                 return@withContext AccountProfile(resolvedName, resolvedEmail, resolvedAvatarUrl)
             }
 
-            val derived = resolvedEmail?.let(::deriveNameFromEmail)
+            val derived = resolvedEmail?.let(::deriveNameFromEmail)?.takeIf { isValidAccountDisplayName(it) }
             if (!derived.isNullOrBlank() || !resolvedEmail.isNullOrBlank()) {
-                val cachedName = derived ?: appSettings.userDisplayName.value
+                val cachedName = derived ?: appSettings.userDisplayName.value?.takeIf { isValidAccountDisplayName(it) }
                 appSettings.setUserAccountProfile(cachedName, resolvedEmail)
                 return@withContext AccountProfile(cachedName, resolvedEmail, resolvedAvatarUrl)
             }
@@ -409,9 +461,14 @@ object AccountProfileResolver {
         for (file in collectCandidateFiles(roots)) {
             val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
             if (raw.isBlank()) continue
+            val allowNameFromFile = file.name.lowercase(Locale.ROOT) in ALLOWED_PROFILE_FILE_NAMES ||
+                file.name.endsWith(".token", ignoreCase = true) ||
+                raw.contains("id_token", ignoreCase = true) ||
+                raw.contains("idToken", ignoreCase = true) ||
+                JWT_PATTERN.containsMatchIn(raw)
             for (text in unwrapCredentialTexts(raw)) {
                 val extracted = extractFromJsonText(text) ?: continue
-                if (bestName.isNullOrBlank() && !extracted.displayName.isNullOrBlank()) {
+                if (allowNameFromFile && bestName.isNullOrBlank() && !extracted.displayName.isNullOrBlank()) {
                     bestName = extracted.displayName
                 }
                 if (bestEmail.isNullOrBlank() && !extracted.email.isNullOrBlank()) {
@@ -1001,11 +1058,7 @@ object AccountProfileResolver {
 
     private fun cleanName(raw: String?): String? {
         val v = raw?.trim()?.replace(Regex("""\s+"""), " ") ?: return null
-        if (v.length < 2 || v.length > 80) return null
-        if (v.contains('@') || v.contains("http://", ignoreCase = true) || v.contains("https://", ignoreCase = true)) {
-            return null
-        }
-        return v
+        return if (isValidAccountDisplayName(v)) v else null
     }
 
     private fun cleanEmail(raw: String?): String? {

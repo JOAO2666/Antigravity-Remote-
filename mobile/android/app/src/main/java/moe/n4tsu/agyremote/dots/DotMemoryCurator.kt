@@ -87,9 +87,19 @@ object DotMemoryCurator {
 
     /** Seeds the signed-in Google/Antigravity user name into MEMORY.md once if not already recorded. */
     fun seedAccountIdentityIfBlank(context: Context, displayName: String?, email: String?) {
-        val cleanName = displayName?.trim()?.takeIf { it.length in 2..80 } ?: return
         val repo = DotRepository.getInstance(context)
-        val current = repo.profile.value.memoryText
+        var current = repo.profile.value.memoryText
+        // Clean up any poisoned plugin slug auto-seeded by an earlier build.
+        val cleaned = current.lines()
+            .filterNot { line -> line.contains("Conta conectada no AGY:") && line.contains("antigravity-plugins-official", ignoreCase = true) }
+            .joinToString("\n")
+        if (cleaned != current) {
+            current = cleaned
+            repo.setMemory(current)
+        }
+        val cleanName = displayName?.trim()
+            ?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+            ?: return
         if (current.contains(cleanName, ignoreCase = true)) return
         // Only auto-seed if the user hasn't imported a custom populated Who/Quem section yet.
         val note = if (!email.isNullOrBlank() && !containsSensitiveSecret(email)) {

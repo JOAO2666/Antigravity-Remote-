@@ -796,21 +796,21 @@ fun ComputerPickerSheet(
                 val localReady = remember(selectedEngine) { vm.isLocalRuntimeReady }
                 val localEngine = selectedEngine.displayName
                 val accountShortName = remember(vm.userDisplayName) {
-                    moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+                    moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(
+                        vm.userDisplayName?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+                    )
                 }
                 val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
-                val useAccountIdentity = !accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank()
-                val localDisplayTitle = if (useAccountIdentity) {
-                    accountShortName ?: stringResource(R.string.local_device_name)
-                } else {
-                    stringResource(R.string.local_device_name)
+                val hasAccountPhoto = remember(accountAvatarPath) {
+                    com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(accountAvatarPath)
                 }
+                val localDisplayTitle = accountShortName ?: stringResource(R.string.local_device_name)
                 Group(buildList {
                     add {
                         SheetRow(
                             title = localDisplayTitle,
-                            icon = if (useAccountIdentity) null else Icons.Outlined.Smartphone,
-                            leading = if (useAccountIdentity) {
+                            icon = if (hasAccountPhoto) null else Icons.Outlined.Smartphone,
+                            leading = if (hasAccountPhoto) {
                                 {
                                     moe.n4tsu.agyremote.ui.components.AccountAvatar(
                                         avatarPath = accountAvatarPath,
@@ -944,13 +944,17 @@ private fun HostRow(vm: WorkspaceViewModel, d: moe.n4tsu.agyremote.state.PairedD
     val online = rt.status == DeviceStatus.CONNECTED
     val dot = when (rt.status) { DeviceStatus.CONNECTED -> c.connectedGreen; DeviceStatus.STANDBY -> c.warningAmber; DeviceStatus.OFFLINE -> c.onSurfaceMuted }
     val accountShortName = remember(vm.userDisplayName) {
-        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(
+            vm.userDisplayName?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+        )
     }
     val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
-    val useAccountCard = d.isLocal && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())
-    val displayTitle = if (useAccountCard) (accountShortName ?: d.name) else d.name
+    val hasAccountPhoto = remember(accountAvatarPath) {
+        com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(accountAvatarPath)
+    }
+    val displayTitle = if (d.isLocal && !accountShortName.isNullOrBlank()) accountShortName else d.name
     Row(Modifier.fillMaxWidth().plainClickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (useAccountCard) {
+        if (d.isLocal && hasAccountPhoto) {
             moe.n4tsu.agyremote.ui.components.AccountAvatar(
                 avatarPath = accountAvatarPath,
                 displayName = displayTitle,

@@ -3,7 +3,7 @@
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
 ![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.11%20%C2%B7%2018-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.3.12%20%C2%B7%2019-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
@@ -15,6 +15,12 @@
 | No computador | Inicie o [conector](#pareamento-com-o-computador), gere o código de pareamento e confirme a conexão. Escolha a pasta do projeto no menu lateral. |
 
 O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
+
+## O que mudou no Android 1.3.12
+
+- **Liquid Glass real no composer e nos controles do Dots:** a barra inferior, a pílula de modos e os botões do cabeçalho do **Dots** agora refratam o fundo aurora e as mensagens com o mesmo `HazeState` + `LayerBackdrop` do chat principal, eliminando o fundo preto opaco.
+- **Identidade da conta corrigida (sem slugs de plugins):** `AccountProfileResolver` exclui diretórios de plugins/marketplaces/skills/MCP, rejeita identificadores técnicos (como `antigravity-plugins-official`) e limpa automaticamente valores inválidos já salvos para exibir apenas o nome real da conta ou do dispositivo.
+- **Ícone limpo de dispositivo em Ajustes, Conectores, barra lateral e topo:** enquanto não houver foto real da conta Google em cache, o app exibe novamente o ícone circular clássico do dispositivo em vez do círculo com iniciais.
 
 ## O que mudou no Android 1.3.11
 

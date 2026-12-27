@@ -150,7 +150,9 @@ fun DotsHubSheet(
     val tasks by repo.tasks.collectAsState()
     val activities by repo.activities.collectAsState()
     val approvals by repo.approvals.collectAsState()
-    val accountName = vm.userDisplayName
+    val accountName = vm.userDisplayName?.takeIf {
+        com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it)
+    }
     val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
     val accountEmail by vm.appSettings.userAccountEmail.collectAsState()
 

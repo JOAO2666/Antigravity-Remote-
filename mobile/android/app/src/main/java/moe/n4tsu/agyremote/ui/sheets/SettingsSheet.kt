@@ -135,19 +135,23 @@ private fun MainPage(vm: WorkspaceViewModel, onDone: () -> Unit, onModel: () -> 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 28.dp).navigationBarsPadding()) {
         val d = vm.selectedDevice
         if (d != null) {
-            val accountShortName = remember(vm.userDisplayName) {
-                moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+            val validAccountName = remember(vm.userDisplayName) {
+                moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(
+                    vm.userDisplayName?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+                )
             }
             val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
-            val showAccount = d.isLocal && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())
-            val cardTitle = if (showAccount) (accountShortName ?: d.name) else d.name
+            val hasAccountPhoto = remember(accountAvatarPath) {
+                com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(accountAvatarPath)
+            }
+            val cardTitle = if (d.isLocal && !validAccountName.isNullOrBlank()) validAccountName else d.name
             Row(
                 Modifier.padding(horizontal = 20.dp).fillMaxWidth().background(SheetColors.card, RoundedCornerShape(24.dp))
                     .plainClickable { go("computer") }.padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 val ring = when (vm.status) { DeviceStatus.CONNECTED -> c.connectedGreen; DeviceStatus.STANDBY -> c.warningAmber; DeviceStatus.OFFLINE -> c.accentRing.copy(alpha = 0.85f) }
-                if (showAccount) {
+                if (d.isLocal && hasAccountPhoto) {
                     moe.n4tsu.agyremote.ui.components.AccountAvatar(
                         avatarPath = accountAvatarPath,
                         displayName = cardTitle,

@@ -506,12 +506,16 @@ private fun SidebarFooter(vm: WorkspaceViewModel, onComputers: () -> Unit, onSet
         status == DeviceStatus.STANDBY -> stringResource(R.string.connecting)
         else -> stringResource(R.string.offline)
     }
-    val accountShortName = remember(vm.userDisplayName) {
-        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+    val validAccountName = remember(vm.userDisplayName) {
+        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(
+            vm.userDisplayName?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+        )
     }
     val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
-    val useAccountCard = device?.isLocal == true && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())
-    val displayTitle = if (useAccountCard) (accountShortName ?: device?.name.orEmpty()) else device?.name.orEmpty()
+    val hasAccountPhoto = remember(accountAvatarPath) {
+        com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(accountAvatarPath)
+    }
+    val displayTitle = if (device?.isLocal == true && !validAccountName.isNullOrBlank()) validAccountName else device?.name.orEmpty()
     val ringColor = when (status) {
         DeviceStatus.CONNECTED -> c.connectedGreen
         DeviceStatus.STANDBY -> c.warningAmber
@@ -519,7 +523,7 @@ private fun SidebarFooter(vm: WorkspaceViewModel, onComputers: () -> Unit, onSet
     }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).plainClickable(onClick = onComputers), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (useAccountCard) {
+            if (device?.isLocal == true && hasAccountPhoto) {
                 moe.n4tsu.agyremote.ui.components.AccountAvatar(
                     avatarPath = accountAvatarPath,
                     displayName = displayTitle,

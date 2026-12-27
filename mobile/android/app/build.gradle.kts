@@ -36,8 +36,8 @@ android {
         applicationId = "moe.n4tsu.agyremote"
         minSdk = 31
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.3.11"
+        versionCode = 19
+        versionName = "1.3.12"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

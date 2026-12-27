@@ -548,8 +548,13 @@ private fun ChatArea(vm: WorkspaceViewModel, composer: ComposerState, haze: Haze
 private fun Header(vm: WorkspaceViewModel, onMenu: () -> Unit, onSheet: (Sheet) -> Unit, onOpenTool: (String) -> Unit, modifier: Modifier) {
     val c = LocalAppColors.current
     val accountAvatarPath by vm.appSettings.userAvatarPath.collectAsState()
+    val hasAccountPhoto = remember(accountAvatarPath) {
+        com.androidworkspace.runtime.AccountProfileResolver.hasValidCachedAvatar(accountAvatarPath)
+    }
     val accountShortName = remember(vm.userDisplayName) {
-        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(vm.userDisplayName)
+        moe.n4tsu.agyremote.ui.chat.HomePrompts.formatShortDisplayName(
+            vm.userDisplayName?.takeIf { com.androidworkspace.runtime.AccountProfileResolver.isValidAccountDisplayName(it) }
+        )
     }
     Row(
         modifier.padding(top = 4.dp, bottom = 6.dp).fillMaxWidth().height(Metrics.HEADER_HEIGHT.dp).padding(horizontal = 16.dp),
@@ -606,7 +611,7 @@ private fun Header(vm: WorkspaceViewModel, onMenu: () -> Unit, onSheet: (Sheet) 
                         Icon(Icons.Outlined.Search, null, Modifier.size(19.dp), tint = c.onSurface)
                     }
                     GlassCircleButton(Metrics.HEADER_BUTTON.dp, { onSheet(Sheet.COMPUTERS) }, contentDescription = accountShortName ?: vm.selectedDevice?.name ?: stringResource(R.string.computer)) {
-                        if (vm.isLocalSelected && (!accountShortName.isNullOrBlank() || !accountAvatarPath.isNullOrBlank())) {
+                        if (vm.isLocalSelected && hasAccountPhoto) {
                             moe.n4tsu.agyremote.ui.components.AccountAvatar(
                                 avatarPath = accountAvatarPath,
                                 displayName = accountShortName ?: vm.userDisplayName,
