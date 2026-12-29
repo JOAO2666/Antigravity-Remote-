@@ -432,8 +432,12 @@ private fun DemoPage(active: Boolean, indicator: IndicatorStyle) {
             AnimatedVisibility(step >= 1, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
                 Row(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.weight(1f).widthIn(min = 60.dp))
-                    Text(stringResource(R.string.add_a_dark_mode_to_the_settings_screen), style = AppType.sans(15f, color = c.onSurface),
-                        modifier = Modifier.background(c.userBubble, RoundedCornerShape(18.dp)).padding(horizontal = 15.dp, vertical = 10.dp))
+                    moe.n4tsu.agyremote.ui.chat.UserMessageGlassBubble {
+                        Text(
+                            stringResource(R.string.add_a_dark_mode_to_the_settings_screen),
+                            style = AppType.sans(15f, color = moe.n4tsu.agyremote.ui.chat.userBubbleTextColor()),
+                        )
+                    }
                 }
             }
             AnimatedVisibility(step == 2, enter = fadeIn(), exit = fadeOut()) {

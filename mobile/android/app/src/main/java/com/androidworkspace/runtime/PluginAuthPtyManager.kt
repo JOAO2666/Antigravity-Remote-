@@ -644,6 +644,13 @@ class PluginAuthPtyManager(context: Context) {
     ) {
         if (generationCounter.get() != generation) return
 
+        val detectedError = detectImmediateOAuthError(cleaned)
+        if (detectedError != null) {
+            preparingWatchdogJob?.cancel()
+            emitError(generation, entry.id, entry.displayName, detectedError)
+            return
+        }
+
         val url = extractOAuthUrl(raw, cleaned)
         if (!url.isNullOrBlank() && url != lastSubmittedUrl) {
             preparingWatchdogJob?.cancel()
@@ -1324,14 +1331,56 @@ class PluginAuthPtyManager(context: Context) {
             return (cause ?: filtered.lastOrNull())?.let { sanitizeForDisplay(it).take(240) }
         }
 
+        internal fun detectImmediateOAuthError(cleanedText: String): String? {
+            val lower = cleanedText.lowercase(Locale.ROOT)
+            val fatalPatterns = listOf(
+                "restricted_client",
+                "unregistered scope",
+                "invalid_client",
+                "redirect_uri_mismatch",
+                "access_denied",
+                "accessnotconfigured",
+                "gmail api has not been used",
+            )
+            if (fatalPatterns.none { it in lower }) return null
+            return cleanedText.lineSequence()
+                .map { it.trim() }
+                .lastOrNull { line -> fatalPatterns.any { p -> line.lowercase(Locale.ROOT).contains(p) } }
+                ?.let { sanitizeForDisplay(it).take(240) }
+                ?: fatalPatterns.firstOrNull { it in lower }
+        }
+
         internal fun authErrorMessage(raw: String, portuguese: Boolean): String {
             val line = pickLastMeaningfulErrorLine(cleanAnsi(raw)).orEmpty()
             val lower = line.lowercase(Locale.ROOT)
+            val rawLower = raw.lowercase(Locale.ROOT)
             fun localized(en: String, pt: String) = if (portuguese) pt else en
             return when {
-                raw.contains("restricted_client", true) || raw.contains("unregistered scope", true) ->
-                    localized("Google blocked the requested permissions. For Gmail, import an authorized desktop OAuth client.",
-                        "O Google bloqueou as permissões solicitadas. No Gmail, importe um cliente OAuth para computador autorizado.")
+                "restricted_client" in rawLower || "unregistered scope" in rawLower ->
+                    localized(
+                        "Google blocked the default client (403 restricted_client: unregistered Gmail scopes). Enable the Gmail API in Google Cloud, add your email as a test user, create a Desktop OAuth client, and import its JSON.",
+                        "O Google bloqueou o cliente padrão (403 restricted_client: escopos do Gmail não registrados). Ative a API Gmail no Google Cloud, adicione seu e-mail em Usuários de teste, crie um cliente OAuth para computador e importe o JSON.",
+                    )
+                "invalid_client" in rawLower ->
+                    localized(
+                        "Google rejected the OAuth client ID or secret. Check your Desktop OAuth JSON and import it again.",
+                        "O Google rejeitou o cliente OAuth (ID ou segredo inválido). Confira o JSON do app para computador e importe novamente.",
+                    )
+                "access_denied" in rawLower ->
+                    localized(
+                        "Access denied by Google. Make sure your account is listed under Test users in your OAuth consent screen and try again.",
+                        "Acesso negado pelo Google. Confira se sua conta está em Usuários de teste na tela de consentimento OAuth e tente novamente.",
+                    )
+                "redirect_uri_mismatch" in rawLower ->
+                    localized(
+                        "OAuth redirect URI mismatch. Use a Desktop app OAuth client (not Web).",
+                        "Erro de URL de retorno OAuth. Use um cliente OAuth do tipo App para computador (não Web).",
+                    )
+                "accessnotconfigured" in rawLower || "gmail api has not been used" in rawLower ->
+                    localized(
+                        "Gmail API is not enabled in your Google Cloud project. Enable it and try again.",
+                        "A Gmail API não está ativada no seu projeto do Google Cloud. Ative-a e tente novamente.",
+                    )
                 listOf("invalid_grant", "invalid_token", "token expired", "token has expired",
                     "expired_token", "re-login required", "revoked", "unauthorized", "http 401").any { it in lower } ->
                     localized("Authorization expired or was revoked. Reconnect this plugin.",
@@ -1346,7 +1395,7 @@ class PluginAuthPtyManager(context: Context) {
                     "invalid download size" in lower || "invalid gh archive" in lower ->
                     localized("The CLI download is damaged or incompatible with ARM64. Try downloading again.",
                         "O download da CLI está corrompido ou é incompatível com ARM64. Baixe novamente.")
-                "proot error" in lower || "libproot.so --help" in raw.lowercase() ->
+                "proot error" in lower || "libproot.so --help" in rawLower ->
                     localized("PRoot could not run the plugin. Repair the local environment and try again.",
                         "O PRoot não conseguiu executar o plugin. Repare o ambiente local e tente novamente.")
                 "unable to resolve host" in lower || "timed out" in lower || "network is unreachable" in lower ||

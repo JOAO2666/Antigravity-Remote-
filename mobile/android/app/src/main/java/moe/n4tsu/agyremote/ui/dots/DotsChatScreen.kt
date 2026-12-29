@@ -61,6 +61,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.Add
@@ -109,6 +110,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.androidworkspace.runtime.AccountProfileResolver
 import com.androidworkspace.service.voice.LiveVoiceRuntimeBridge
@@ -209,8 +211,10 @@ fun DotsChatScreen(
     val effectiveName = remember(profile.customName, accountName) { repo.effectiveName(accountName) }
     val effectiveAvatarPath = remember(profile.customAvatarPath, accountAvatarPath) { repo.effectiveAvatarPath(accountAvatarPath) }
 
-    // Standalone composer state for Dots (independent of main chat vm.draft, with full attachments!)
+    // Standalone composer state + FIFO message queue for Dots (independent of main chat draft)
     val dotsComposer = remember { ComposerState() }
+    val dotsQueue = remember { androidx.compose.runtime.mutableStateListOf<QueuedDotPrompt>() }
+    var dotStopRequested by remember { mutableStateOf(false) }
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val keyboardUp = imeBottom > 0.dp
 
@@ -304,14 +308,35 @@ fun DotsChatScreen(
         }
     }
 
-    fun sendPrompt(overrideText: String? = null) {
+    fun sendPrompt(overrideText: String? = null, overrideAttachments: List<Attachment>? = null) {
         val rawDraft = overrideText ?: dotsComposer.value.text
         val text = rawDraft.trim()
-        val attachmentsSnap = if (overrideText == null) dotsComposer.attachments.toList() else emptyList()
-        if ((text.isEmpty() && attachmentsSnap.isEmpty()) || isThinking) return
+        val attachmentsSnap = overrideAttachments ?: if (overrideText == null) dotsComposer.attachments.toList() else emptyList()
+        if (text.isEmpty() && attachmentsSnap.isEmpty()) return
 
         if (overrideText == null && attachmentsSnap.isEmpty() && handleLocalSlashIfApplicable(text)) {
             dotsComposer.value = TextFieldValue("")
+            return
+        }
+
+        if (isThinking) {
+            val queued = moe.n4tsu.agyremote.state.ChatPromptQueue.enqueue(
+                dotsQueue,
+                QueuedDotPrompt(UUID.randomUUID().toString(), text, attachmentsSnap),
+            )
+            if (queued) {
+                if (overrideText == null) {
+                    dotsComposer.value = TextFieldValue("")
+                    dotsComposer.attachments.clear()
+                }
+                Haptics.light(context)
+                vm.toast(if (isPt) "Na fila (${dotsQueue.size})" else "Queued (${dotsQueue.size})")
+            } else {
+                vm.toast(
+                    if (isPt) "Fila cheia (máx. ${moe.n4tsu.agyremote.state.ChatPromptQueue.MAX_SIZE})"
+                    else "Queue full (max ${moe.n4tsu.agyremote.state.ChatPromptQueue.MAX_SIZE})",
+                )
+            }
             return
         }
 
@@ -319,6 +344,7 @@ fun DotsChatScreen(
             dotsComposer.value = TextFieldValue("")
             dotsComposer.attachments.clear()
         }
+        dotStopRequested = false
         Haptics.light(context)
 
         val displayUserText = text.ifEmpty {
@@ -409,6 +435,16 @@ fun DotsChatScreen(
             if (curation?.soulUpdated == true) {
                 vm.toast(if (isPt) "$effectiveName atualizou seu SOUL.md" else "$effectiveName updated SOUL.md")
             }
+
+            val next = moe.n4tsu.agyremote.state.ChatPromptQueue.dequeueIfReady(
+                queue = dotsQueue,
+                isBusy = DotEngineRunner.isThinking.value,
+                wasStoppedByUser = dotStopRequested,
+                isSameContext = true,
+            )
+            if (next != null) {
+                sendPrompt(overrideText = next.text, overrideAttachments = next.attachments)
+            }
         }
     }
 
@@ -456,7 +492,7 @@ fun DotsChatScreen(
     ProvideGlass(dotsHaze) {
         AppMenuHost(Modifier.fillMaxSize(), base = c.surface) {
             Box(Modifier.fillMaxSize()) {
-                // Everything recorded behind the floating Liquid Glass header pills, ModePill, and Composer plate.
+                // Recorded backdrop layer: aurora curtains + scrolling messages.
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -466,7 +502,6 @@ fun DotsChatScreen(
                 ) {
                     // Prevent controls inside the recorded layer from sampling themselves.
                     CompositionLocalProvider(LocalGlassBackdrop provides null) {
-                        // Normal AGY chat aurora curtains + green AuroraRibbons + thinking HeaderGlow (freezes when done).
                         DotsBackdrop(
                             isThinking = isThinking,
                             keyboardUp = keyboardUp,
@@ -477,71 +512,7 @@ fun DotsChatScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        // Infinite continuous conversation or empty greeting
-                        if (messages.isEmpty()) {
-                            Column(
-                                Modifier
-                                    .fillMaxSize()
-                                    .readableWidth()
-                                    .imePadding()
-                                    .navigationBarsPadding()
-                                    .padding(
-                                        top = statusTop + Metrics.HEADER_HEIGHT.dp + 12.dp,
-                                        bottom = with(density) { composerHeight.toDp() } + 8.dp,
-                                    )
-                                    .padding(horizontal = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                DotAvatar(
-                                    avatarPath = effectiveAvatarPath,
-                                    displayName = effectiveName,
-                                    size = 96.dp,
-                                    isThinking = isThinking,
-                                    revealKey = revealTick,
-                                    showEditBadge = true,
-                                    onClick = ::openHubWithAnimation,
-                                    onLongClick = { showLongPressMenu = true },
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                val greetName = HomePrompts.formatShortDisplayName(accountName)
-                                    ?: HomePrompts.formatShortDisplayName(effectiveName)
-                                    ?: effectiveName
-                                val greet = if (isPt) "Olá, $greetName" else "Hello, $greetName"
-                                Text(greet, style = AppType.sans(25f, FontWeight.Bold, c.onSurface), textAlign = TextAlign.Center)
-                                Spacer(Modifier.height(6.dp))
-                                if (!keyboardUp) {
-                                    Text(
-                                        if (isPt) {
-                                            "Chat infinito com memória contínua (MEMORY.md & SOUL.md) e execução 24h em segundo plano."
-                                        } else {
-                                            "Infinite chat with continuous memory (MEMORY.md & SOUL.md) and 24/7 background goals."
-                                        },
-                                        style = AppType.sans(14f, color = c.onSurfaceVariant),
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    Spacer(Modifier.height(18.dp))
-                                    val starters = if (isPt) {
-                                        listOf(
-                                            "Agendar um objetivo 24h" to { showNewTask = true },
-                                            "Resumir o status do meu projeto" to { sendPrompt("Faça um resumo rápido do status atual deste projeto.") },
-                                            "Abrir SOUL e MEMORY" to ::openHubWithAnimation,
-                                        )
-                                    } else {
-                                        listOf(
-                                            "Schedule a 24h goal" to { showNewTask = true },
-                                            "Summarize my project status" to { sendPrompt("Give me a quick summary of this project's current status.") },
-                                            "Open SOUL & MEMORY" to ::openHubWithAnimation,
-                                        )
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        starters.forEach { (label, action) ->
-                                            GlassPillButton(text = label, onClick = action)
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
+                        if (messages.isNotEmpty()) {
                             val composerDp = with(density) { composerHeight.toDp() }
                             val headerEdge = with(density) { (statusTop + Metrics.HEADER_HEIGHT.dp + 12.dp).toPx() }
                             LazyColumn(
@@ -591,7 +562,76 @@ fun DotsChatScreen(
                     }
                 }
 
-                // Floating Header with real Liquid Glass capsules
+                // Home greeting & Liquid Glass starter pills sit OUTSIDE the recorded layer so they refract the live aurora.
+                if (messages.isEmpty()) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .readableWidth()
+                            .imePadding()
+                            .navigationBarsPadding()
+                            .padding(
+                                top = statusTop + Metrics.HEADER_HEIGHT.dp + 12.dp,
+                                bottom = with(density) { composerHeight.toDp() } + 8.dp,
+                            )
+                            .padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        DotAvatar(
+                            avatarPath = effectiveAvatarPath,
+                            displayName = effectiveName,
+                            size = 96.dp,
+                            isThinking = isThinking,
+                            revealKey = revealTick,
+                            showEditBadge = true,
+                            onClick = ::openHubWithAnimation,
+                            onLongClick = { showLongPressMenu = true },
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        val greetName = effectiveName.ifBlank {
+                            HomePrompts.formatShortDisplayName(accountName) ?: "Ultron"
+                        }
+                        Text(greetName, style = AppType.sans(25f, FontWeight.Bold, c.onSurface), textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(6.dp))
+                        if (!keyboardUp) {
+                            Text(
+                                if (isPt) {
+                                    "Seu agente contínuo — aprende com você e segue trabalhando em segundo plano."
+                                } else {
+                                    "Your always-on agent — learns with you and keeps working in the background."
+                                },
+                                style = AppType.sans(14f, color = c.onSurfaceVariant),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 310.dp),
+                            )
+                            Spacer(Modifier.height(20.dp))
+                            val starters = if (isPt) {
+                                listOf(
+                                    "Agendar um objetivo 24h" to { showNewTask = true },
+                                    "Resumir o status do meu projeto" to { sendPrompt("Faça um resumo rápido do status atual deste projeto.") },
+                                    "Personalidade e memória" to ::openHubWithAnimation,
+                                )
+                            } else {
+                                listOf(
+                                    "Schedule a 24h goal" to { showNewTask = true },
+                                    "Summarize my project status" to { sendPrompt("Give me a quick summary of this project's current status.") },
+                                    "Personality & memory" to ::openHubWithAnimation,
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                starters.forEach { (label, action) ->
+                                    GlassPillButton(text = label, onClick = action)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating Header with real Liquid Glass capsules (balanced weights so Ultron never clips to "...")
                 Row(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -599,7 +639,7 @@ fun DotsChatScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     GlassCircleButton(
                         size = Metrics.HEADER_BUTTON.dp,
@@ -621,29 +661,29 @@ fun DotsChatScreen(
                                         showLongPressMenu = true
                                     },
                                 )
-                                .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             DotAvatar(
                                 avatarPath = effectiveAvatarPath,
                                 displayName = effectiveName,
-                                size = 33.dp,
+                                size = 32.dp,
                                 isThinking = isThinking,
                                 revealKey = revealTick,
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                 Text(
                                     effectiveName,
-                                    style = AppType.sans(14.5f, FontWeight.SemiBold, c.onSurface),
+                                    style = AppType.sans(14f, FontWeight.SemiBold, c.onSurface),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val sub = when {
                                     isThinking && liveStatus.isNotBlank() -> liveStatus
                                     isThinking -> if (isPt) "Pensando…" else "Thinking…"
-                                    tasks.any { it.enabled } -> if (isPt) "24h · ${tasks.count { it.enabled }} ativa(s)" else "24h · ${tasks.count { it.enabled }} active"
-                                    else -> if (isPt) "Toque · Segure p/ editar" else "Tap · Hold to edit"
+                                    tasks.any { it.enabled } -> if (isPt) "24h · ${tasks.count { it.enabled }} ativa" else "24h · ${tasks.count { it.enabled }} on"
+                                    else -> if (isPt) "Ativo" else "Online"
                                 }
                                 Text(
                                     sub,
@@ -687,9 +727,8 @@ fun DotsChatScreen(
                         }
                     }
 
-                    // Model & Effort Selector Pill directly inside Dots header
+                    // Compact Model Selector Pill so identity capsule stays readable even for long model names
                     val modelLabel = vm.selectedModel?.compactTitle ?: (if (isPt) "Modelo" else "Model")
-                    val effortLabel = vm.selectedEffort?.name?.takeIf { vm.isLocalSelected }
                     Row(
                         Modifier
                             .height(Metrics.HEADER_BUTTON.dp)
@@ -698,7 +737,7 @@ fun DotsChatScreen(
                                 Haptics.light(context)
                                 showModelSheet = true
                             }
-                            .padding(horizontal = 11.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -706,11 +745,11 @@ fun DotsChatScreen(
                             Box(Modifier.size(6.dp).background(c.connectedGreen, CircleShape))
                         }
                         Text(
-                            text = if (!effortLabel.isNullOrBlank()) "$modelLabel · $effortLabel" else modelLabel,
-                            style = AppType.sans(12.5f, FontWeight.Medium, c.onSurface),
+                            text = modelLabel,
+                            style = AppType.sans(12f, FontWeight.Medium, c.onSurface),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 108.dp),
+                            modifier = Modifier.widthIn(max = 86.dp),
                         )
                         Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(14.dp), tint = c.onSurfaceVariant)
                     }
@@ -724,7 +763,7 @@ fun DotsChatScreen(
                     }
                 }
 
-                // Floating Bottom Composer with real Liquid Glass refracting the aurora curves & messages
+                // Floating Bottom Composer with real Liquid Glass refracting the luminous aurora curves & messages
                 Column(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -738,6 +777,7 @@ fun DotsChatScreen(
                     DotsFullComposer(
                         vm = vm,
                         state = dotsComposer,
+                        queuedPrompts = dotsQueue,
                         isEmptyChat = messages.isEmpty(),
                         isThinking = isThinking,
                         isPt = isPt,
@@ -745,7 +785,12 @@ fun DotsChatScreen(
                         placeholder = if (isPt) "Perguntar ao $effectiveName" else "Ask $effectiveName",
                         onPlus = { showAddSheet = true },
                         onSend = { sendPrompt() },
-                        onStop = { DotEngineRunner.stopActiveTurn(context) },
+                        onStop = {
+                            dotStopRequested = true
+                            DotEngineRunner.stopActiveTurn(context)
+                        },
+                        onRemoveQueued = { id -> dotsQueue.removeAll { it.id == id } },
+                        onClearQueue = { dotsQueue.clear() },
                         onLiveVoice = { onOpenTool("voice") },
                     )
                 }
@@ -886,6 +931,12 @@ fun DotsChatScreen(
     }
 }
 
+private data class QueuedDotPrompt(
+    val id: String,
+    val text: String,
+    val attachments: List<Attachment>,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DotMessageBubble(msg: DotMessage, dotName: String, isPt: Boolean) {
@@ -897,19 +948,8 @@ private fun DotMessageBubble(msg: DotMessage, dotName: String, isPt: Boolean) {
 
     if (msg.fromUser) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Column(
-                Modifier
-                    .widthIn(max = 294.dp)
-                    .clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
-                    .background(
-                        Brush.linearGradient(
-                            if (c.isDark) listOf(Color(0xFF134E3A), Color(0xFF0E3930))
-                            else listOf(Color(0xFFD1FAE5), Color(0xFFCCFBF1)),
-                        ),
-                    )
-                    .border(0.75.dp, c.connectedGreen.copy(alpha = 0.35f), RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            moe.n4tsu.agyremote.ui.chat.UserMessageGlassBubble(
+                modifier = Modifier.widthIn(max = 296.dp),
             ) {
                 if (msg.attachmentNames.isNotEmpty()) {
                     FlowRow(
@@ -926,13 +966,23 @@ private fun DotMessageBubble(msg: DotMessage, dotName: String, isPt: Boolean) {
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(Icons.Outlined.AttachFile, null, Modifier.size(12.dp), tint = Brand.mint)
-                                Text(name, style = AppType.mono(11f, color = c.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(name, style = AppType.mono(11f, color = moe.n4tsu.agyremote.ui.chat.userBubbleTextColor()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
-                Text(msg.text, style = AppType.body.copy(color = c.onSurface))
-                Text(timeText, style = AppType.sans(10.5f, color = c.onSurfaceMuted), modifier = Modifier.align(Alignment.End))
+                Text(
+                    msg.text,
+                    style = AppType.body.copy(
+                        color = moe.n4tsu.agyremote.ui.chat.userBubbleTextColor(),
+                        lineHeight = 22.5.sp,
+                    ),
+                )
+                Text(
+                    timeText,
+                    style = AppType.sans(10.5f, color = moe.n4tsu.agyremote.ui.chat.userBubbleTextColor().copy(alpha = 0.65f)),
+                    modifier = Modifier.align(Alignment.End),
+                )
             }
         }
     } else {
@@ -1013,6 +1063,7 @@ private fun DotMessageBubble(msg: DotMessage, dotName: String, isPt: Boolean) {
 private fun DotsFullComposer(
     vm: WorkspaceViewModel,
     state: ComposerState,
+    queuedPrompts: List<QueuedDotPrompt>,
     isEmptyChat: Boolean,
     isThinking: Boolean,
     isPt: Boolean,
@@ -1021,6 +1072,8 @@ private fun DotsFullComposer(
     onPlus: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onRemoveQueued: (String) -> Unit,
+    onClearQueue: () -> Unit,
     onLiveVoice: () -> Unit,
 ) {
     val c = LocalAppColors.current
@@ -1140,7 +1193,80 @@ private fun DotsFullComposer(
             ModePill(vm.modes.ifEmpty { defaultModes() }, vm.currentModeId, { id -> vm.selectMode(id) })
         }
 
-        // Composer Liquid Glass Plate
+        // Stacked follow-up queue chips
+        AnimatedVisibility(queuedPrompts.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = margin),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                queuedPrompts.forEachIndexed { idx, q ->
+                    Row(
+                        Modifier
+                            .glass(CircleShape)
+                            .border(0.75.dp, c.connectedGreen.copy(alpha = 0.42f), CircleShape)
+                            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(18.dp)
+                                .background(c.connectedGreen.copy(alpha = if (c.isDark) 0.28f else 0.20f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${idx + 1}",
+                                style = AppType.mono(10f, FontWeight.Bold, c.connectedGreen),
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            moe.n4tsu.agyremote.state.ChatPromptQueue.compactDisplayLabel(
+                                q.text,
+                                if (isPt) "Anexo" else "Attachment",
+                            ),
+                            style = AppType.sans(12f, FontWeight.Medium, c.onSurface),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp),
+                        )
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Close,
+                            contentDescription = if (isPt) "Remover" else "Remove",
+                            modifier = Modifier.size(16.dp).plainClickable {
+                                Haptics.light(context)
+                                onRemoveQueued(q.id)
+                            },
+                            tint = c.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (queuedPrompts.size >= 2) {
+                    Row(
+                        Modifier
+                            .glass(CircleShape)
+                            .plainClickable {
+                                Haptics.light(context)
+                                onClearQueue()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (isPt) "Limpar" else "Clear",
+                            style = AppType.sans(11.5f, FontWeight.Medium, c.onSurfaceVariant),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Composer Liquid Glass Plate (identical modifier chain to main chat Composer.kt)
         Column(
             Modifier
                 .padding(horizontal = margin)
@@ -1218,6 +1344,27 @@ private fun DotsFullComposer(
                     )
                 }
 
+                // Compact stop button appears next to Send while thinking so users can stack follow-up questions.
+                AnimatedVisibility(
+                    isThinking && canSubmit,
+                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                ) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .liquidSquish()
+                            .background(c.stopButtonFill, CircleShape)
+                            .plainClickable {
+                                Haptics.light(context)
+                                onStop()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(10.dp).background(c.onSurface, RoundedCornerShape(2.5.dp)))
+                    }
+                }
+
                 if (recognizer != null && (!isThinking || listening)) {
                     Box(
                         Modifier
@@ -1244,7 +1391,9 @@ private fun DotsFullComposer(
                     }
                 }
 
+                val queueMode = isThinking && canSubmit
                 val fill = when {
+                    queueMode -> c.connectedGreen
                     isThinking -> c.stopButtonFill
                     canSubmit -> c.accentFill
                     liveVoiceActive -> Brand.mint
@@ -1262,6 +1411,7 @@ private fun DotsFullComposer(
                             }
                             Haptics.light(context)
                             when {
+                                queueMode -> onSend()
                                 isThinking -> onStop()
                                 canSubmit -> onSend()
                                 else -> onLiveVoice()
@@ -1270,6 +1420,12 @@ private fun DotsFullComposer(
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
+                        queueMode -> Icon(
+                            Icons.Filled.ArrowUpward,
+                            if (isPt) "Enfileirar" else "Queue",
+                            Modifier.size(18.dp),
+                            tint = Color(0xFF042614),
+                        )
                         isThinking -> Box(Modifier.size(11.dp).background(c.onSurface, RoundedCornerShape(2.5.dp)))
                         canSubmit -> Icon(Icons.Filled.ArrowUpward, if (isPt) "Enviar" else "Send", Modifier.size(18.dp), tint = c.onAccentFill)
                         else -> Icon(

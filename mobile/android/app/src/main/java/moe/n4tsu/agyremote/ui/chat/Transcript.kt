@@ -295,7 +295,6 @@ fun MessageRow(row: RowModel, indicator: IndicatorStyle, onAnswer: (Approval, St
 
 @Composable
 private fun UserBubble(m: Message) {
-    val c = LocalAppColors.current
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Metrics.USER_SIDE_PADDING.dp),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -306,11 +305,14 @@ private fun UserBubble(m: Message) {
             }
         }
         if (m.text.isNotEmpty()) {
-            Text(
-                m.text, style = AppType.body.copy(color = c.onSurface, lineHeight = 23.sp),
-                modifier = Modifier.padding(start = 56.dp).widthIn(min = 58.dp).heightIn(min = 48.dp)
-                    .background(c.userBubble, RoundedCornerShape(Metrics.BUBBLE_RADIUS.dp)).padding(horizontal = 20.dp, vertical = 13.dp),
-            )
+            UserMessageGlassBubble(
+                modifier = Modifier.padding(start = 48.dp).widthIn(min = 52.dp),
+            ) {
+                Text(
+                    m.text,
+                    style = AppType.body.copy(color = userBubbleTextColor(), lineHeight = 22.5.sp),
+                )
+            }
         }
     }
 }

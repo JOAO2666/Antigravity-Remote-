@@ -41,4 +41,34 @@ class GmailOAuthClientTest {
             assertTrue(PluginAuthPtyManager.authErrorMessage(error, true).contains("cliente OAuth"))
         }
     }
+
+    @Test fun classifiesTypedValidationErrorsAndDetectsImmediateOAuthFailures() {
+        val webErr = runCatching {
+            GmailOAuthClient.read(sample.replace("installed", "web").byteInputStream(), false)
+        }.exceptionOrNull() as? GmailOAuthClient.Companion.InvalidClientException
+        assertEquals(GmailOAuthClient.Companion.ValidationError.WEB_CLIENT_NOT_DESKTOP, webErr?.reason)
+
+        val secretErr = runCatching {
+            GmailOAuthClient.read(sample.replace("test-credential", "").byteInputStream(), false)
+        }.exceptionOrNull() as? GmailOAuthClient.Companion.InvalidClientException
+        assertEquals(GmailOAuthClient.Companion.ValidationError.MISSING_CLIENT_SECRET, secretErr?.reason)
+
+        val idErr = runCatching {
+            GmailOAuthClient.read(sample.replace(".com", ".com.evil").byteInputStream(), false)
+        }.exceptionOrNull() as? GmailOAuthClient.Companion.InvalidClientException
+        assertEquals(GmailOAuthClient.Companion.ValidationError.INVALID_CLIENT_ID_FORMAT, idErr?.reason)
+
+        assertNotNull(PluginAuthPtyManager.detectImmediateOAuthError("Error 403: restricted_client"))
+        assertNotNull(PluginAuthPtyManager.detectImmediateOAuthError("Unregistered scope(s) in the request: gmail.readonly"))
+        assertNotNull(PluginAuthPtyManager.detectImmediateOAuthError("Error 401: invalid_client"))
+        assertNotNull(PluginAuthPtyManager.detectImmediateOAuthError("Error 400: redirect_uri_mismatch"))
+        assertNotNull(PluginAuthPtyManager.detectImmediateOAuthError("access_denied"))
+        assertNotNull(PluginAuthPtyManager.detectImmediateOAuthError("Gmail API has not been used in project"))
+        assertNull(PluginAuthPtyManager.detectImmediateOAuthError("Open the following URL in your browser"))
+
+        assertTrue(PluginAuthPtyManager.authErrorMessage("invalid_client", true).contains("inválido"))
+        assertTrue(PluginAuthPtyManager.authErrorMessage("redirect_uri_mismatch", true).contains("URL de retorno"))
+        assertTrue(PluginAuthPtyManager.authErrorMessage("access_denied", true).contains("Acesso negado"))
+        assertTrue(PluginAuthPtyManager.authErrorMessage("accessNotConfigured", true).contains("Gmail API"))
+    }
 }

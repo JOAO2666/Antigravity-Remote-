@@ -79,6 +79,7 @@ sealed class MdKind {
     data class Quote(val text: String) : MdKind() { override val tag get() = "q" }
     data class Code(val lang: String, val code: String) : MdKind() { override val tag get() = "c-$lang" }
     data class Table(val header: List<String>, val rows: List<List<String>>) : MdKind() { override val tag get() = "t" }
+    data class Image(val alt: String, val source: String) : MdKind() { override val tag get() = "img" }
     data object Rule : MdKind() { override val tag get() = "r" }
 }
 
@@ -177,6 +178,7 @@ object MarkdownParser {
         val items = ArrayList<MdItem>()
         val quote = ArrayList<String>()
         val pipes = ArrayList<String>()
+        val seenImages = HashSet<String>()
         var fenceLang: String? = null
         val fence = ArrayList<String>()
 
@@ -219,6 +221,25 @@ object MarkdownParser {
                 continue
             }
             endPipes()
+            val imageSegments = GeneratedImageSupport.splitLineWithMarkdownImages(t)
+            if (imageSegments.any { it is ImageLineSegment.Image }) {
+                endPara(); endList(); endQuote()
+                for (seg in imageSegments) {
+                    when (seg) {
+                        is ImageLineSegment.Text -> {
+                            val clean = seg.value.trim()
+                            if (clean.isNotEmpty()) out += MdKind.Paragraph(clean)
+                        }
+                        is ImageLineSegment.Image -> {
+                            val dedupKey = seg.ref.source.trim().removePrefix("file://").lowercase()
+                            if (seenImages.add(dedupKey)) {
+                                out += MdKind.Image(seg.ref.alt, seg.ref.source)
+                            }
+                        }
+                    }
+                }
+                continue
+            }
             val hashes = t.takeWhile { it == '#' }.length
             if (hashes in 1..6 && t.length > hashes && t[hashes] == ' ') {
                 endPara(); endList(); endQuote()
@@ -387,6 +408,7 @@ private fun MdBlockView(kind: MdKind) {
         }
         is MdKind.Code -> CodeBlock(kind.lang, kind.code)
         is MdKind.Table -> MarkdownTable(kind.header, kind.rows)
+        is MdKind.Image -> GeneratedImageCard(kind.alt, kind.source)
         MdKind.Rule -> Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.outlineVariant.copy(alpha = 0.6f)))
     }
 }

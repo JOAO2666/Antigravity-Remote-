@@ -187,6 +187,7 @@ fun SetupScreen(
     val isBatteryOptimizationIgnored by viewModel.isBatteryOptimizationIgnored.collectAsState()
     val useAlpineEnvironment by viewModel.useAlpineEnvironment.collectAsState()
     val isAlpineInstalled by viewModel.isAlpineInstalled.collectAsState()
+    val activeInstallEngine by viewModel.activeInstallEngine.collectAsState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -353,6 +354,7 @@ fun SetupScreen(
                     SetupStage.ENGINE_SELECT -> {
                         EngineSelectionCard(
                             selectedEngine = selectedEngine,
+                            activeInstallEngine = activeInstallEngine,
                             alpineState = alpineState,
                             isAlpineInstalled = isAlpineInstalled,
                             isAgyaInstalled = isAgyaInstalled,
@@ -691,9 +693,43 @@ private fun SetupInfoChip(text: String) {
     }
 }
 
+internal data class EngineInstallVisualState(
+    val codexInstalling: Boolean,
+    val openCodeInstalling: Boolean,
+    val agyaInstalling: Boolean,
+    val codexShowsAlpine: Boolean,
+    val openCodeShowsAlpine: Boolean,
+    val agyaShowsAlpine: Boolean,
+) {
+    val anyInstalling: Boolean
+        get() = codexInstalling || openCodeInstalling || agyaInstalling
+}
+
+internal fun resolveEngineInstallVisual(
+    activeInstallEngine: EngineType?,
+    isAlpineBusy: Boolean,
+    isCheckingAgya: Boolean,
+    isDownloadingAgya: Boolean,
+    isOpenCodeBusy: Boolean,
+    isCodexBusy: Boolean,
+): EngineInstallVisualState {
+    val codexShowsAlpine = isAlpineBusy && activeInstallEngine == EngineType.CODEX
+    val openCodeShowsAlpine = isAlpineBusy && activeInstallEngine == EngineType.OPENCODE
+    val agyaShowsAlpine = isAlpineBusy && activeInstallEngine == EngineType.AGY
+    return EngineInstallVisualState(
+        codexInstalling = codexShowsAlpine || isCodexBusy,
+        openCodeInstalling = openCodeShowsAlpine || isOpenCodeBusy,
+        agyaInstalling = agyaShowsAlpine || isCheckingAgya || isDownloadingAgya,
+        codexShowsAlpine = codexShowsAlpine,
+        openCodeShowsAlpine = openCodeShowsAlpine,
+        agyaShowsAlpine = agyaShowsAlpine,
+    )
+}
+
 @Composable
 private fun EngineSelectionCard(
     selectedEngine: EngineType,
+    activeInstallEngine: EngineType?,
     alpineState: AlpineInstallState,
     isAlpineInstalled: Boolean,
     isAgyaInstalled: Boolean,
@@ -714,16 +750,44 @@ private fun EngineSelectionCard(
     val isAlpineBusy = alpineState is AlpineInstallState.Downloading ||
         alpineState is AlpineInstallState.Extracting ||
         alpineState is AlpineInstallState.Configuring
+    val isOpenCodeBusy = openCodeInstallState is OpenCodeInstallState.Downloading ||
+        openCodeInstallState is OpenCodeInstallState.Extracting
+    val isCodexBusy = codexInstallState is CodexInstallState.Downloading ||
+        codexInstallState is CodexInstallState.Extracting
+    val visual = resolveEngineInstallVisual(
+        activeInstallEngine = activeInstallEngine,
+        isAlpineBusy = isAlpineBusy,
+        isCheckingAgya = isCheckingAgya,
+        isDownloadingAgya = isDownloadingAgya,
+        isOpenCodeBusy = isOpenCodeBusy,
+        isCodexBusy = isCodexBusy,
+    )
+    val alpineProgress = when (alpineState) {
+        is AlpineInstallState.Downloading -> alpineState.progress
+        is AlpineInstallState.Extracting -> alpineState.progress
+        is AlpineInstallState.Configuring -> -1f
+        else -> 0f
+    }
+    val alpineStatusText = when (alpineState) {
+        is AlpineInstallState.Downloading -> t(
+            "Preparing Micro Linux ${(alpineState.progress * 100).toInt()}%...",
+            "Preparando Micro Linux ${(alpineState.progress * 100).toInt()}%..."
+        )
+        is AlpineInstallState.Extracting -> t("Extracting Micro Linux...", "Extraindo Micro Linux...")
+        is AlpineInstallState.Configuring -> t("Configuring Micro Linux...", "Configurando Micro Linux...")
+        else -> ""
+    }
     val isSelectedInstalled = when (selectedEngine) {
         EngineType.CODEX -> codexInstallState is CodexInstallState.Ready
         EngineType.OPENCODE -> openCodeInstallState is OpenCodeInstallState.Ready
         EngineType.AGY -> isAgyaInstalled
     }
     val isSelectedInstalling = when (selectedEngine) {
-        EngineType.CODEX -> codexInstallState is CodexInstallState.Downloading || codexInstallState is CodexInstallState.Extracting
-        EngineType.OPENCODE -> openCodeInstallState is OpenCodeInstallState.Downloading || openCodeInstallState is OpenCodeInstallState.Extracting
-        EngineType.AGY -> isAlpineBusy || isCheckingAgya || isDownloadingAgya
+        EngineType.CODEX -> visual.codexInstalling
+        EngineType.OPENCODE -> visual.openCodeInstalling
+        EngineType.AGY -> visual.agyaInstalling
     }
+    val lockSelection = activeInstallEngine != null || visual.anyInstalling
     val selectedError = when (selectedEngine) {
         EngineType.CODEX -> (codexInstallState as? CodexInstallState.Error)?.message
         EngineType.OPENCODE -> (openCodeInstallState as? OpenCodeInstallState.Error)?.message
@@ -795,22 +859,22 @@ private fun EngineSelectionCard(
                 ),
                 isSelected = selectedEngine == EngineType.CODEX,
                 isInstalled = codexInstallState is CodexInstallState.Ready,
-                isInstalling = codexInstallState is CodexInstallState.Downloading || codexInstallState is CodexInstallState.Extracting,
-                progress = when (codexInstallState) {
-                    is CodexInstallState.Downloading -> codexInstallState.progress
-                    is CodexInstallState.Extracting -> codexInstallState.progress
+                isInstalling = visual.codexInstalling,
+                selectionLocked = lockSelection,
+                progress = when {
+                    visual.codexShowsAlpine -> alpineProgress
+                    codexInstallState is CodexInstallState.Downloading -> codexInstallState.progress
+                    codexInstallState is CodexInstallState.Extracting -> codexInstallState.progress
                     else -> 0f
                 },
-                statusText = when (codexInstallState) {
-                    is CodexInstallState.Ready -> t("Installed (${codexInstallState.version})", "Instalado (${codexInstallState.version})")
-                    is CodexInstallState.Downloading -> codexInstallState.phaseLabel.ifBlank { t("Downloading Codex...", "Baixando Codex...") }
-                    is CodexInstallState.Extracting -> codexInstallState.statusLabel.ifBlank { t("Extracting Codex...", "Extraindo Codex...") }
-                    is CodexInstallState.Error -> codexInstallState.message
-                    CodexInstallState.NotInstalled -> if (isAlpineInstalled) {
-                        t("Ready to download", "Pronto para baixar")
-                    } else {
-                        t("Downloads Micro Linux + Codex", "Baixa Micro Linux + Codex")
-                    }
+                statusText = when {
+                    visual.codexShowsAlpine -> alpineStatusText
+                    codexInstallState is CodexInstallState.Ready -> t("Installed (${codexInstallState.version})", "Instalado (${codexInstallState.version})")
+                    codexInstallState is CodexInstallState.Downloading -> codexInstallState.phaseLabel.ifBlank { t("Downloading Codex...", "Baixando Codex...") }
+                    codexInstallState is CodexInstallState.Extracting -> codexInstallState.statusLabel.ifBlank { t("Extracting Codex...", "Extraindo Codex...") }
+                    codexInstallState is CodexInstallState.Error -> codexInstallState.message
+                    isAlpineInstalled -> t("Ready to download", "Pronto para baixar")
+                    else -> t("Downloads Micro Linux + Codex", "Baixa Micro Linux + Codex")
                 },
                 isError = codexInstallState is CodexInstallState.Error,
                 isDark = isDark,
@@ -833,22 +897,22 @@ private fun EngineSelectionCard(
                 ),
                 isSelected = selectedEngine == EngineType.OPENCODE,
                 isInstalled = openCodeInstallState is OpenCodeInstallState.Ready,
-                isInstalling = openCodeInstallState is OpenCodeInstallState.Downloading || openCodeInstallState is OpenCodeInstallState.Extracting,
-                progress = when (openCodeInstallState) {
-                    is OpenCodeInstallState.Downloading -> openCodeInstallState.progress
-                    is OpenCodeInstallState.Extracting -> openCodeInstallState.progress
+                isInstalling = visual.openCodeInstalling,
+                selectionLocked = lockSelection,
+                progress = when {
+                    visual.openCodeShowsAlpine -> alpineProgress
+                    openCodeInstallState is OpenCodeInstallState.Downloading -> openCodeInstallState.progress
+                    openCodeInstallState is OpenCodeInstallState.Extracting -> openCodeInstallState.progress
                     else -> 0f
                 },
-                statusText = when (openCodeInstallState) {
-                    is OpenCodeInstallState.Ready -> t("Installed (${openCodeInstallState.version})", "Instalado (${openCodeInstallState.version})")
-                    is OpenCodeInstallState.Downloading -> openCodeInstallState.phaseLabel.ifBlank { t("Downloading OpenCode...", "Baixando OpenCode...") }
-                    is OpenCodeInstallState.Extracting -> openCodeInstallState.statusLabel.ifBlank { t("Extracting OpenCode...", "Extraindo OpenCode...") }
-                    is OpenCodeInstallState.Error -> openCodeInstallState.message
-                    OpenCodeInstallState.NotInstalled -> if (isAlpineInstalled) {
-                        t("Ready to download", "Pronto para baixar")
-                    } else {
-                        t("Downloads Micro Linux + OpenCode", "Baixa Micro Linux + OpenCode")
-                    }
+                statusText = when {
+                    visual.openCodeShowsAlpine -> alpineStatusText
+                    openCodeInstallState is OpenCodeInstallState.Ready -> t("Installed (${openCodeInstallState.version})", "Instalado (${openCodeInstallState.version})")
+                    openCodeInstallState is OpenCodeInstallState.Downloading -> openCodeInstallState.phaseLabel.ifBlank { t("Downloading OpenCode...", "Baixando OpenCode...") }
+                    openCodeInstallState is OpenCodeInstallState.Extracting -> openCodeInstallState.statusLabel.ifBlank { t("Extracting OpenCode...", "Extraindo OpenCode...") }
+                    openCodeInstallState is OpenCodeInstallState.Error -> openCodeInstallState.message
+                    isAlpineInstalled -> t("Ready to download", "Pronto para baixar")
+                    else -> t("Downloads Micro Linux + OpenCode", "Baixa Micro Linux + OpenCode")
                 },
                 isError = openCodeInstallState is OpenCodeInstallState.Error,
                 isDark = isDark,
@@ -871,22 +935,16 @@ private fun EngineSelectionCard(
                 ),
                 isSelected = selectedEngine == EngineType.AGY,
                 isInstalled = isAgyaInstalled,
-                isInstalling = isAlpineBusy || isCheckingAgya || isDownloadingAgya,
+                isInstalling = visual.agyaInstalling,
+                selectionLocked = lockSelection,
                 progress = when {
-                    alpineState is AlpineInstallState.Downloading -> alpineState.progress
-                    alpineState is AlpineInstallState.Extracting -> alpineState.progress
-                    alpineState is AlpineInstallState.Configuring -> -1f
+                    visual.agyaShowsAlpine -> alpineProgress
                     isCheckingAgya -> -1f
                     else -> agyaDownloadProgress
                 },
                 statusText = when {
                     isAgyaInstalled -> t("Installed", "Instalado")
-                    alpineState is AlpineInstallState.Downloading -> t(
-                        "Preparing Micro Linux ${(alpineState.progress * 100).toInt()}%...",
-                        "Preparando Micro Linux ${(alpineState.progress * 100).toInt()}%..."
-                    )
-                    alpineState is AlpineInstallState.Extracting -> t("Extracting Micro Linux...", "Extraindo Micro Linux...")
-                    alpineState is AlpineInstallState.Configuring -> t("Configuring Micro Linux...", "Configurando Micro Linux...")
+                    visual.agyaShowsAlpine -> alpineStatusText
                     isCheckingAgya -> t("Checking latest Antigravity release...", "Verificando última versão do Antigravity...")
                     isDownloadingAgya && agyaDownloadProgress > 0f -> t(
                         "Downloading Antigravity ${(agyaDownloadProgress * 100).toInt()}%",
@@ -933,7 +991,7 @@ private fun EngineSelectionCard(
                         else -> onInstallEngine(selectedEngine)
                     }
                 },
-                enabled = !isSelectedInstalling,
+                enabled = !isSelectedInstalling && !lockSelection,
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -974,7 +1032,7 @@ private fun EngineSelectionCard(
             if (!isAlpineInstalled) {
                 TextButton(
                     onClick = onBackToAlpine,
-                    enabled = !isSelectedInstalling,
+                    enabled = !isSelectedInstalling && !lockSelection,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .defaultMinSize(minHeight = 48.dp)
@@ -996,6 +1054,7 @@ private fun SetupEngineOptionTile(
     isSelected: Boolean,
     isInstalled: Boolean,
     isInstalling: Boolean,
+    selectionLocked: Boolean = false,
     progress: Float,
     statusText: String,
     isError: Boolean,
@@ -1023,7 +1082,7 @@ private fun SetupEngineOptionTile(
             .clip(RoundedCornerShape(18.dp))
             .selectable(
                 selected = isSelected,
-                enabled = !isInstalling,
+                enabled = !isInstalling && !selectionLocked,
                 role = Role.RadioButton,
                 onClick = onClick
             )

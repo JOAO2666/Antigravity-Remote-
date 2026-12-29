@@ -98,9 +98,41 @@ class DotRepository(private val storageDir: File) {
         } else current.identityText
         current.copy(
             customName = clean,
+            defaultSeeded = true,
             identityText = updatedIdentity,
             identityUpdatedAt = if (updatedIdentity != current.identityText) nowMs else current.identityUpdatedAt,
         )
+    }
+
+    /** Seeds the default Dot identity (Ultron name & avatar) once without altering the main Google/Antigravity account. */
+    fun seedDefaultIdentityIfUnset(
+        defaultName: String = DotProfile.DEFAULT_DOT_NAME,
+        defaultAvatarBytes: ByteArray? = null,
+    ): Boolean = synchronized(lock) {
+        val current = _profile.value
+        val hasCustomName = !current.customName.isNullOrBlank()
+        val hasValidAvatar = !current.customAvatarPath.isNullOrBlank() && File(current.customAvatarPath).isFile
+        if (current.defaultSeeded && (hasCustomName || hasValidAvatar)) return false
+        if (current.defaultSeeded && !hasCustomName && !hasValidAvatar) return false
+
+        val savedAvatarPath = if (!hasValidAvatar && defaultAvatarBytes != null && defaultAvatarBytes.isNotEmpty() && defaultAvatarBytes.size <= MAX_AVATAR_BYTES) {
+            storageDir.mkdirs()
+            val target = File(storageDir, "dot_default_ultron.jpg")
+            runCatching {
+                target.writeBytes(defaultAvatarBytes)
+                target.absolutePath
+            }.getOrNull()
+        } else current.customAvatarPath
+
+        val nextName = if (!hasCustomName) defaultName else current.customName
+        val updated = current.copy(
+            customName = nextName,
+            customAvatarPath = savedAvatarPath,
+            defaultSeeded = true,
+        )
+        _profile.value = updated
+        writeAtomic(profileFile, updated.toJson().toString(2))
+        true
     }
 
     /** Saves a custom avatar exclusively for the Dot without touching the main account photo. */
@@ -115,7 +147,10 @@ class DotRepository(private val storageDir: File) {
                 tmp.copyTo(avatarFile, overwrite = true)
                 tmp.delete()
             }
-            val updated = _profile.value.copy(customAvatarPath = avatarFile.absolutePath)
+            val updated = _profile.value.copy(
+                customAvatarPath = avatarFile.absolutePath,
+                defaultSeeded = true,
+            )
             _profile.value = updated
             writeAtomic(profileFile, updated.toJson().toString(2))
             avatarFile.absolutePath
@@ -127,7 +162,7 @@ class DotRepository(private val storageDir: File) {
 
     fun clearCustomAvatar() = synchronized(lock) {
         runCatching { avatarFile.delete() }
-        val updated = _profile.value.copy(customAvatarPath = null)
+        val updated = _profile.value.copy(customAvatarPath = null, defaultSeeded = true)
         _profile.value = updated
         writeAtomic(profileFile, updated.toJson().toString(2))
     }
@@ -137,6 +172,7 @@ class DotRepository(private val storageDir: File) {
         val updated = _profile.value.copy(
             customName = null,
             customAvatarPath = null,
+            defaultSeeded = true,
             identityText = "",
         )
         _profile.value = updated
@@ -545,8 +581,20 @@ class DotRepository(private val storageDir: File) {
 
         fun getInstance(context: Context): DotRepository =
             INSTANCE ?: synchronized(this) {
-                INSTANCE ?: DotRepository(File(context.applicationContext.filesDir, "dots")).also {
-                    INSTANCE = it
+                INSTANCE ?: DotRepository(File(context.applicationContext.filesDir, "dots")).also { repo ->
+                    runCatching {
+                        val appCtx = context.applicationContext
+                        val avatarBytes = appCtx.resources.openRawResource(
+                            moe.n4tsu.agyremote.R.drawable.dot_default_ultron,
+                        ).use { it.readBytes() }
+                        repo.seedDefaultIdentityIfUnset(
+                            defaultName = DotProfile.DEFAULT_DOT_NAME,
+                            defaultAvatarBytes = avatarBytes,
+                        )
+                    }.onFailure {
+                        repo.seedDefaultIdentityIfUnset(defaultName = DotProfile.DEFAULT_DOT_NAME)
+                    }
+                    INSTANCE = repo
                 }
             }
 

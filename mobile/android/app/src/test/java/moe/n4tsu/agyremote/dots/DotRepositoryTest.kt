@@ -221,4 +221,34 @@ class DotRepositoryTest {
             )
         )
     }
+
+    @Test
+    fun seedsUltronDefaultIdentityOnceWithoutTouchingAccount() {
+        val dir = tempFolder.newFolder("dots_ultron_seed")
+        val accountPhoto = File(tempFolder.root, "google_avatar.png").apply { writeBytes(byteArrayOf(5, 6, 7, 8)) }
+        val ultronBytes = byteArrayOf(11, 22, 33, 44, 55)
+
+        val repo = DotRepository(dir)
+        repo.seedDefaultIdentityIfUnset(DotProfile.DEFAULT_DOT_NAME, ultronBytes)
+        assertEquals("Ultron", repo.effectiveName("João Emanuel Silva"))
+        val seededAvatar = repo.effectiveAvatarPath(accountPhoto.absolutePath)
+        assertNotNull(seededAvatar)
+        assertTrue(seededAvatar != accountPhoto.absolutePath)
+        assertTrue(File(seededAvatar!!).isFile)
+        assertTrue(accountPhoto.isFile)
+        assertEquals(4, accountPhoto.readBytes().size)
+
+        // Explicit rename survives reload and is not overwritten by seeding again.
+        repo.setCustomName("Meu Bot")
+        val reloaded = DotRepository(dir)
+        reloaded.seedDefaultIdentityIfUnset("Ultron", byteArrayOf(99, 98))
+        assertEquals("Meu Bot", reloaded.effectiveName("João Emanuel Silva"))
+
+        // Explicit reset to Google account sets defaultSeeded so Ultron does not re-apply over user's choice.
+        reloaded.resetIdentityToAccount()
+        val afterReset = DotRepository(dir)
+        afterReset.seedDefaultIdentityIfUnset("Ultron", ultronBytes)
+        assertEquals("João Emanuel", afterReset.effectiveName("João Emanuel Silva"))
+        assertEquals(accountPhoto.absolutePath, afterReset.effectiveAvatarPath(accountPhoto.absolutePath))
+    }
 }

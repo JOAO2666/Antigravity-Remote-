@@ -680,59 +680,15 @@ suspend fun saveImageToPictures(context: Context, sourceFilePath: String) {
 
 private fun decodeSampledImageBitmap(
     context: Context,
-    file: File?,
+    source: String,
     reqWidth: Int,
     reqHeight: Int
-): ImageBitmap? {
-    return try {
-        val activeWorkspace = AppSettings.getInstance(context).activeWorkspace.value
-        if (file == null || !file.exists() || !file.isFile || !file.canRead() || !FileOpener.isPathAllowed(context, file, activeWorkspace)) {
-            return null
-        }
-        val boundsOptions = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
-        if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
-            return null
-        }
-        val sampleSize = calculateImageInSampleSize(
-            outWidth = boundsOptions.outWidth,
-            outHeight = boundsOptions.outHeight,
-            reqWidth = reqWidth,
-            reqHeight = reqHeight
-        )
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-        }
-        BitmapFactory.decodeFile(file.absolutePath, decodeOptions)?.asImageBitmap()
-    } catch (_: Exception) {
-        null
-    } catch (_: OutOfMemoryError) {
-        null
-    }
-}
-
-private fun calculateImageInSampleSize(
-    outWidth: Int,
-    outHeight: Int,
-    reqWidth: Int,
-    reqHeight: Int
-): Int {
-    var inSampleSize = 1
-    if (outHeight > reqHeight || outWidth > reqWidth) {
-        val halfHeight = outHeight / 2
-        val halfWidth = outWidth / 2
-        while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
-            inSampleSize *= 2
-        }
-    }
-    val maxSingleDim = maxOf(reqWidth, reqHeight) * 2
-    while ((outWidth / inSampleSize) > maxSingleDim || (outHeight / inSampleSize) > maxSingleDim) {
-        inSampleSize *= 2
-    }
-    return inSampleSize
-}
+): ImageBitmap? = moe.n4tsu.agyremote.ui.chat.GeneratedImageSupport.decodeSampledUprightBitmap(
+    context = context,
+    source = source,
+    reqWidth = reqWidth,
+    reqHeight = reqHeight,
+)
 
 @Composable
 fun ImageCard(
@@ -743,8 +699,11 @@ fun ImageCard(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var isSaving by remember { mutableStateOf(false) }
+    var isSharing by remember { mutableStateOf(false) }
     val cleanPath = path.removePrefix("file://")
-    val displayFileName = remember(cleanPath) { File(cleanPath).name }
+    val displayFileName = remember(cleanPath) {
+        moe.n4tsu.agyremote.ui.chat.GeneratedImageSupport.displayNameForSource(cleanPath)
+    }
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
     val targetMaxWidthPx = remember(screenWidthDp, density) {
@@ -754,7 +713,7 @@ fun ImageCard(
         with(density) { 360.dp.roundToPx().coerceAtLeast(256) }
     }
 
-    // BUG-019: Perform file resolution and bounded, sampled bitmap decoding asynchronously off the main thread via produceState
+    // Perform file/data-URI resolution and EXIF-aware sampled bitmap decoding off the main thread.
     val imageLoadState by produceState<Pair<ImageBitmap?, Boolean>>(
         initialValue = null to false,
         key1 = cleanPath,
@@ -762,11 +721,12 @@ fun ImageCard(
         key3 = targetMaxHeightPx
     ) {
         value = withContext(Dispatchers.IO) {
-            val resolvedFile = resolveImageFile(context, cleanPath)
-            val exists = resolvedFile?.exists() == true
+            val isData = moe.n4tsu.agyremote.ui.chat.GeneratedImageSupport.isDataUri(cleanPath)
+            val resolvedFile = if (isData) null else moe.n4tsu.agyremote.ui.chat.GeneratedImageSupport.resolveImageFile(context, cleanPath)
+            val exists = isData || resolvedFile?.exists() == true
             val decoded = decodeSampledImageBitmap(
                 context = context,
-                file = resolvedFile,
+                source = cleanPath,
                 reqWidth = targetMaxWidthPx,
                 reqHeight = targetMaxHeightPx
             )
@@ -820,16 +780,16 @@ fun ImageCard(
                 }
             }
 
-            // Bottom bar with Filename & Download Button
+            // Bottom bar with Filename, Share & Save buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
                     Text(
                         text = if (alt.isNotBlank()) alt else displayFileName,
                         style = MaterialTheme.typography.titleSmall,
@@ -848,20 +808,59 @@ fun ImageCard(
                     )
                 }
 
+                val shareErrorFallback = t("Failed to share image", "Erro ao compartilhar imagem")
+                val savedPrefix = t("Saved to ", "Salvo em ")
+                val saveErrorFallback = t("Failed to save", "Erro ao salvar")
+
+                IconButton(
+                    onClick = {
+                        if (!isSharing) {
+                            isSharing = true
+                            coroutineScope.launch {
+                                try {
+                                    moe.n4tsu.agyremote.ui.chat.GeneratedImageSupport.share(context, cleanPath)
+                                        .onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                err.message ?: shareErrorFallback,
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                } finally {
+                                    isSharing = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isSharing && fileExists,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = t("Share image", "Compartilhar imagem"),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
                 FilledTonalButton(
                     onClick = {
                         if (!isSaving) {
                             isSaving = true
                             coroutineScope.launch {
                                 try {
-                                    saveImageToPictures(context, cleanPath)
+                                    val res = moe.n4tsu.agyremote.ui.chat.GeneratedImageSupport.saveToPictures(context, cleanPath)
+                                    val msg = res.fold(
+                                        onSuccess = { saved -> "$savedPrefix$saved" },
+                                        onFailure = { err -> err.message ?: saveErrorFallback }
+                                    )
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                 } finally {
                                     isSaving = false
                                 }
                             }
                         }
                     },
-                    enabled = !isSaving,
+                    enabled = !isSaving && fileExists,
                     shape = RoundedCornerShape(20.dp)
                 ) {
                     Icon(

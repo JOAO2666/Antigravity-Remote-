@@ -302,32 +302,69 @@ fun Composer(
             ModePillFor(vm)
         }
         AnimatedVisibility(vm.queuedMessages.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+            val pt = com.androidworkspace.ui.i18n.AppLocalization.isPortuguese(context)
             Row(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = margin),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                vm.queuedMessages.forEach { q ->
+                vm.queuedMessages.forEachIndexed { idx, q ->
                     Row(
                         Modifier
                             .glass(CircleShape)
-                            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            .border(0.75.dp, c.connectedGreen.copy(alpha = 0.42f), CircleShape)
+                            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Box(
+                            Modifier
+                                .size(18.dp)
+                                .background(c.connectedGreen.copy(alpha = if (c.isDark) 0.28f else 0.20f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${idx + 1}",
+                                style = AppType.mono(10f, FontWeight.Bold, c.connectedGreen),
+                                maxLines = 1,
+                            )
+                        }
                         Text(
-                            q.text.take(36),
+                            q.text.ifBlank { if (pt) "Anexo" else "Attachment" }.take(34),
                             style = AppType.sans(12f, FontWeight.Medium, c.onSurface),
                             maxLines = 1,
                             overflow = TO.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp),
                         )
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = stringResource(R.string.remove),
-                            modifier = Modifier.size(16.dp).plainClickable { vm.removeQueuedMessage(q.id) },
+                            modifier = Modifier.size(16.dp).plainClickable {
+                                Haptics.light(context)
+                                vm.removeQueuedMessage(q.id)
+                            },
                             tint = c.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (vm.queuedMessages.size >= 2) {
+                    Row(
+                        Modifier
+                            .glass(CircleShape)
+                            .plainClickable {
+                                Haptics.light(context)
+                                vm.clearQueuedMessages()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (pt) "Limpar" else "Clear",
+                            style = AppType.sans(11.5f, FontWeight.Medium, c.onSurfaceVariant),
+                            maxLines = 1,
                         )
                     }
                 }
@@ -402,6 +439,25 @@ fun Composer(
                 ) {
                     LiveVoiceCompactButton { onLiveVoice?.invoke() }
                 }
+                // Compact stop button appears next to Send while processing so users can stack follow-up questions.
+                AnimatedVisibility(
+                    running && canSubmit,
+                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                ) {
+                    val stopDesc = stringResource(R.string.stop)
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .liquidSquish()
+                            .background(c.stopButtonFill, CircleShape)
+                            .semantics { contentDescription = stopDesc }
+                            .plainClickable { Haptics.light(context); vm.stop() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(10.dp).background(c.onSurface, RoundedCornerShape(2.5.dp)))
+                    }
+                }
                 // The mic stays while dictating so it can always be stopped.
                 AnimatedVisibility(!running || dictation.listening, enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f)) {
                     MicButton(state, dictation)
@@ -410,6 +466,7 @@ fun Composer(
                     running = running,
                     enabled = canSubmit,
                     liveVoiceActive = liveVoiceActive,
+                    queueMode = running && canSubmit,
                     onSend = {
                         dictation.stop()
                         Haptics.light(context)
@@ -429,7 +486,7 @@ fun Composer(
     }
 }
 
-private enum class ComposerPrimaryAction { LIVE_VOICE, SEND, STOP }
+private enum class ComposerPrimaryAction { LIVE_VOICE, SEND, QUEUE, STOP }
 
 @Composable
 private fun LiveVoiceCompactButton(onClick: () -> Unit) {
@@ -459,12 +516,14 @@ private fun SendButton(
     running: Boolean,
     enabled: Boolean,
     liveVoiceActive: Boolean = false,
+    queueMode: Boolean = false,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onLiveVoice: (() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     val action = when {
+        queueMode -> ComposerPrimaryAction.QUEUE
         running -> ComposerPrimaryAction.STOP
         enabled -> ComposerPrimaryAction.SEND
         onLiveVoice != null -> ComposerPrimaryAction.LIVE_VOICE
@@ -473,6 +532,7 @@ private fun SendButton(
     val fill by androidx.compose.animation.animateColorAsState(
         when {
             action == ComposerPrimaryAction.STOP -> c.stopButtonFill
+            action == ComposerPrimaryAction.QUEUE -> c.connectedGreen
             action == ComposerPrimaryAction.LIVE_VOICE && liveVoiceActive -> moe.n4tsu.agyremote.ui.theme.Brand.mint
             action == ComposerPrimaryAction.LIVE_VOICE -> c.accentFill
             enabled -> c.accentFill
@@ -485,7 +545,7 @@ private fun SendButton(
         when (action) {
             ComposerPrimaryAction.STOP -> R.string.stop
             ComposerPrimaryAction.LIVE_VOICE -> R.string.tool_live_voice
-            ComposerPrimaryAction.SEND -> R.string.send
+            ComposerPrimaryAction.SEND, ComposerPrimaryAction.QUEUE -> R.string.send
         }
     )
     Box(
@@ -494,7 +554,7 @@ private fun SendButton(
                 when (action) {
                     ComposerPrimaryAction.STOP -> onStop()
                     ComposerPrimaryAction.LIVE_VOICE -> onLiveVoice?.invoke()
-                    ComposerPrimaryAction.SEND -> if (enabled) onSend()
+                    ComposerPrimaryAction.SEND, ComposerPrimaryAction.QUEUE -> if (enabled) onSend()
                 }
             },
         contentAlignment = Alignment.Center,
@@ -511,6 +571,12 @@ private fun SendButton(
                     null,
                     Modifier.size(20.dp),
                     tint = if (liveVoiceActive) Color(0xFF062620) else c.onAccentFill,
+                )
+                ComposerPrimaryAction.QUEUE -> Icon(
+                    Icons.Filled.ArrowUpward,
+                    null,
+                    Modifier.size(18.dp),
+                    tint = Color(0xFF042614),
                 )
                 ComposerPrimaryAction.SEND -> Icon(
                     Icons.Filled.ArrowUpward,

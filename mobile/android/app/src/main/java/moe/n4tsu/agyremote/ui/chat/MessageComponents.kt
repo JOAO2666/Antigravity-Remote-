@@ -121,6 +121,55 @@ import kotlin.math.roundToInt
 @Composable
 private fun hairline() = LocalAppColors.current.outlineVariant.copy(alpha = 0.55f)
 
+/** Cohesive Liquid Glass emerald bubble shared by the main chat and Dots user messages. */
+@Composable
+fun UserMessageGlassBubble(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)
+    val fillBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        if (c.isDark) {
+            listOf(
+                androidx.compose.ui.graphics.Color(0xFF155741).copy(alpha = 0.78f),
+                androidx.compose.ui.graphics.Color(0xFF0C3B2F).copy(alpha = 0.72f),
+            )
+        } else {
+            listOf(
+                androidx.compose.ui.graphics.Color(0xFFD6FCE9).copy(alpha = 0.90f),
+                androidx.compose.ui.graphics.Color(0xFFC8F7EE).copy(alpha = 0.84f),
+            )
+        },
+    )
+    val rimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        if (c.isDark) {
+            listOf(
+                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.26f),
+                c.connectedGreen.copy(alpha = 0.34f),
+            )
+        } else {
+            listOf(
+                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.88f),
+                c.connectedGreen.copy(alpha = 0.32f),
+            )
+        },
+    )
+    Column(
+        modifier = modifier
+            .background(fillBrush, shape)
+            .border(0.9.dp, rimBrush, shape)
+            .padding(horizontal = 17.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
+@Composable
+fun userBubbleTextColor() =
+    if (LocalAppColors.current.isDark) androidx.compose.ui.graphics.Color(0xFFF0FDF4)
+    else androidx.compose.ui.graphics.Color(0xFF062C1E)
+
 @Composable
 fun durationText(seconds: Double): String {
     val s = maxOf(1, seconds.roundToInt())

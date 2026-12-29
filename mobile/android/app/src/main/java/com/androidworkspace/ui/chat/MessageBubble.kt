@@ -157,26 +157,31 @@ fun MessageBubble(
             ) {
                 val maxBubbleWidth = maxWidth * 0.85f
                 val isDarkBubble = com.androidworkspace.ui.theme.LocalIsDarkTheme.current
-                Surface(
-                    shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
-                    color = if (isDarkBubble) {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
+                val bubbleShape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
+                val bubbleFill = androidx.compose.ui.graphics.Brush.linearGradient(
+                    if (isDarkBubble) {
+                        listOf(Color(0xFF155741).copy(alpha = 0.78f), Color(0xFF0C3B2F).copy(alpha = 0.72f))
                     } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    border = if (isDarkBubble) {
-                        null
+                        listOf(Color(0xFFD6FCE9).copy(alpha = 0.90f), Color(0xFFC8F7EE).copy(alpha = 0.84f))
+                    }
+                )
+                val bubbleRim = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    if (isDarkBubble) {
+                        listOf(Color.White.copy(alpha = 0.26f), Color(0xFF6EE7A0).copy(alpha = 0.34f))
                     } else {
-                        androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                        )
-                    },
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.widthIn(max = maxBubbleWidth)
+                        listOf(Color.White.copy(alpha = 0.88f), Color(0xFF15803D).copy(alpha = 0.32f))
+                    }
+                )
+                val bubbleTextColor = if (isDarkBubble) Color(0xFFF0FDF4) else Color(0xFF062C1E)
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = maxBubbleWidth)
+                        .clip(bubbleShape)
+                        .background(bubbleFill, bubbleShape)
+                        .border(0.9.dp, bubbleRim, bubbleShape)
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         // Render voice note badges if present (duration only, no file extensions)
@@ -200,7 +205,7 @@ fun MessageBubble(
                                         text = "${t("Voice Note", "Áudio")} • $durationText",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = bubbleTextColor
                                     )
                                 }
                             }
@@ -217,7 +222,7 @@ fun MessageBubble(
                                 text = t("${parsed.images.size} photos", "${parsed.images.size} fotos"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = bubbleTextColor.copy(alpha = 0.78f)
                             )
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -234,7 +239,7 @@ fun MessageBubble(
                                 Text(
                                     text = parsed.cleanText,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = bubbleTextColor
                                 )
                             }
                         }

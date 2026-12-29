@@ -1865,12 +1865,16 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
             return true
         }
         if (isRunning) {
-            if (appSettings.queuedMessagesMode.value == "queue" && queuedMessages.size < 10) {
-                queuedMessages.add(QueuedChatPrompt(UUID.randomUUID().toString(), text, given.filter { it.isSendable }))
-                toast("Queued (${queuedMessages.size})")
+            if (queuedMessages.size < ChatPromptQueue.MAX_SIZE) {
+                val safeAtts = given.filter { it.isSendable }
+                queuedMessages.add(QueuedChatPrompt(UUID.randomUUID().toString(), text, safeAtts))
+                val pt = com.androidworkspace.ui.i18n.AppLocalization.isPortuguese(ctx)
+                toast(if (pt) "Na fila (${queuedMessages.size})" else "Queued (${queuedMessages.size})")
                 Haptics.light(ctx)
                 return true
             }
+            val pt = com.androidworkspace.ui.i18n.AppLocalization.isPortuguese(ctx)
+            toast(if (pt) "Fila cheia (máx. ${ChatPromptQueue.MAX_SIZE})" else "Queue full (max ${ChatPromptQueue.MAX_SIZE})")
             return false
         }
         val unsendable = given.filter { !it.isSendable }
@@ -2233,9 +2237,13 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         refreshQuota(true)
         viewModelScope.launch {
             sync(t.deviceId)
-            val next = queuedMessages.firstOrNull()
-            if (next != null && !isRunning) {
-                queuedMessages.removeAt(0)
+            val next = ChatPromptQueue.dequeueIfReady(
+                queue = queuedMessages,
+                isBusy = isRunning,
+                wasStoppedByUser = t.stopRequested,
+                isSameContext = isViewing(t) || t.chatId == currentChatId,
+            )
+            if (next != null) {
                 submit(next.text, next.attachments, fromComposer = false)
             }
         }

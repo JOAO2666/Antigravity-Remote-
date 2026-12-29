@@ -142,20 +142,20 @@ private fun Modifier.liquidGlass(backdrop: LayerBackdrop, shape: Shape, dark: Bo
             }
         }
     }
-    val tint = if (dark) Color(0xFF1B2023).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.38f)
-    val pressTint = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.22f)
-    val shadow = Shadow(radius = 14.dp, color = Color.Black.copy(alpha = if (dark) 0.42f else 0.10f))
-    val inner = InnerShadow(radius = 6.dp, color = Color.Black.copy(alpha = if (dark) 0.10f else 0.05f))
-    val highlight = Highlight(width = 0.75.dp, alpha = if (dark) 0.55f else 0.85f, style = HighlightStyle.Default)
+    val tint = if (dark) Color(0xFF1F272C).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.36f)
+    val pressTint = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.24f)
+    val shadow = Shadow(radius = 10.dp, color = Color.Black.copy(alpha = if (dark) 0.22f else 0.09f))
+    val inner = InnerShadow(radius = 4.dp, color = Color.Black.copy(alpha = if (dark) 0.05f else 0.03f))
+    val highlight = Highlight(width = 0.85.dp, alpha = if (dark) 0.68f else 0.88f, style = HighlightStyle.Default)
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
             vibrancy()
-            blur(5.dp.toPx())
+            blur(6.dp.toPx())
             lens(refractionHeight = 10.dp.toPx(), refractionAmount = 16.dp.toPx(), depthEffect = true)
         },
-        highlight = { highlight.copy(alpha = highlight.alpha * (1f + 0.4f * press.value).coerceAtMost(1f)) },
+        highlight = { highlight.copy(alpha = highlight.alpha * (1f + 0.35f * press.value).coerceAtMost(1f)) },
         shadow = { shadow },
         innerShadow = { inner },
         layerBlock = {

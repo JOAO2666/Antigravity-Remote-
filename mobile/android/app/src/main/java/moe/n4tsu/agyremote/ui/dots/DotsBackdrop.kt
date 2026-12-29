@@ -143,8 +143,8 @@ half4 main(float2 pos) {
         cover = body * pow(vis, 0.8);
         float tone = 0.4 * uv.x + 0.42 * w.x + 0.22 * shifted + 0.03 * time - 0.25;
         float3 hue = ramp(tone, !night);
-        float bright = clamp(0.4 + 0.62 * band(0.0, max(crest, 0.05), shifted) + 0.15 * energy, 0.0, 1.0);
-        curtain = night ? mix(float3(0.02, 0.07, 0.09), 0.92 * hue, bright) : hue;
+        float bright = clamp(0.62 + 0.38 * band(0.0, max(crest, 0.05), shifted) + 0.15 * energy, 0.0, 1.0);
+        curtain = night ? mix(float3(0.04, 0.14, 0.17), 0.96 * hue, bright) : hue;
     }
 
     float3 waves = float3(0.0);
@@ -362,23 +362,24 @@ fun DotsBackdrop(
                 } else 0f
 
                 val tSwell = when {
-                    thinking -> 0.76f
+                    thinking -> 0.84f
                     swelling -> 1f
-                    else -> 0f
+                    !inConversation -> 0.62f
+                    else -> 0.28f
                 }
                 val tTide = when {
-                    thinking -> 0.50f
-                    swelling -> 0.48f
-                    kb -> 0.34f
-                    inConversation -> 0.22f
-                    else -> 0.30f
+                    thinking -> 0.56f
+                    swelling -> 0.52f
+                    kb -> 0.40f
+                    inConversation -> 0.28f
+                    else -> 0.44f
                 }
                 val tPres = when {
                     thinking -> 1f
                     swelling -> 1f
-                    kb -> 0.88f
-                    inConversation -> 0.64f
-                    else -> 0.82f
+                    kb -> 0.90f
+                    inConversation -> 0.74f
+                    else -> 0.96f
                 }
 
                 flow.swell.step(tSwell, dt, if (thinking || swelling) 0.95f else 1.25f)
@@ -393,7 +394,7 @@ fun DotsBackdrop(
                 }
 
                 val settling = swelling ||
-                    flow.swell.value > 0.004f ||
+                    abs(flow.swell.value - tSwell) > 0.004f ||
                     flow.stir > 0.004f ||
                     abs(flow.tide.value - tTide) > 0.003f ||
                     abs(flow.presence.value - tPres) > 0.003f ||

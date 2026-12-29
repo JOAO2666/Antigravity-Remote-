@@ -169,6 +169,9 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentStage = MutableStateFlow(SetupStage.ALPINE_SETUP)
     val currentStage: StateFlow<SetupStage> = _currentStage.asStateFlow()
 
+    private val _activeInstallEngine = MutableStateFlow<EngineType?>(null)
+    val activeInstallEngine: StateFlow<EngineType?> = _activeInstallEngine.asStateFlow()
+
     private var credentialMonitorJob: Job? = null
     private val isStartingAuthSession = AtomicBoolean(false)
     private val isInstallingOpenCode = AtomicBoolean(false)
@@ -321,6 +324,7 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Step 1: Micro Linux Environment (Alpine PRoot) ----
 
     fun startAlpineInstall() {
+        if (_activeInstallEngine.value != null) return
         viewModelScope.launch {
             logger.logProcess("SETUP_ALPINE", "startAlpineInstall invoked")
             if (withContext(Dispatchers.IO) { alpineManager.isInstalled() }) {
@@ -376,18 +380,31 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Step 2: Engine Selection & Download ----
 
     fun selectSetupEngine(engine: EngineType) {
+        if (_activeInstallEngine.value != null && _activeInstallEngine.value != engine) return
         appSettings.setSelectedEngine(engine)
         authStepSatisfied = false
     }
 
     fun installEngine(engine: EngineType, autoAdvance: Boolean = true) {
+        val currentActive = _activeInstallEngine.value
+        if (currentActive != null) {
+            logger.logProcess("SETUP_ENGINE", "Ignoring installEngine($engine) while $currentActive is installing")
+            return
+        }
         appSettings.setSelectedEngine(engine)
         authStepSatisfied = false
+        _activeInstallEngine.value = engine
         viewModelScope.launch {
-            val installSuccess = when (engine) {
-                EngineType.AGY -> installAgyaInternal()
-                EngineType.OPENCODE -> installOpenCodeInternal()
-                EngineType.CODEX -> installCodexInternal()
+            val installSuccess = try {
+                when (engine) {
+                    EngineType.AGY -> installAgyaInternal()
+                    EngineType.OPENCODE -> installOpenCodeInternal()
+                    EngineType.CODEX -> installCodexInternal()
+                }
+            } finally {
+                if (_activeInstallEngine.value == engine) {
+                    _activeInstallEngine.value = null
+                }
             }
             if (installSuccess && autoAdvance && _currentStage.value == SetupStage.ENGINE_SELECT) {
                 continueFromEngineSelect()

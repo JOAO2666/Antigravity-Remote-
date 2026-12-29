@@ -183,4 +183,44 @@ class SetupStageTest {
         assertEquals(SetupStage.ALPINE_SETUP, SetupViewModel.resolveStage(fresh, preferEngineSelect = false))
         assertEquals(SetupStage.ENGINE_SELECT, SetupViewModel.resolveStage(fresh, preferEngineSelect = true))
     }
+
+    @Test
+    fun testOpenCodeAlpineProgressDoesNotBleedOntoAntigravity() {
+        val openCodeVisual = resolveEngineInstallVisual(
+            activeInstallEngine = EngineType.OPENCODE,
+            isAlpineBusy = true,
+            isCheckingAgya = false,
+            isDownloadingAgya = false,
+            isOpenCodeBusy = false,
+            isCodexBusy = false,
+        )
+        assertEquals(true, openCodeVisual.openCodeInstalling)
+        assertEquals(true, openCodeVisual.openCodeShowsAlpine)
+        assertEquals(false, openCodeVisual.agyaInstalling)
+        assertEquals(false, openCodeVisual.agyaShowsAlpine)
+        assertEquals(false, openCodeVisual.codexInstalling)
+
+        val codexVisual = resolveEngineInstallVisual(
+            activeInstallEngine = EngineType.CODEX,
+            isAlpineBusy = true,
+            isCheckingAgya = false,
+            isDownloadingAgya = false,
+            isOpenCodeBusy = false,
+            isCodexBusy = false,
+        )
+        assertEquals(true, codexVisual.codexInstalling)
+        assertEquals(true, codexVisual.codexShowsAlpine)
+        assertEquals(false, codexVisual.agyaInstalling)
+        assertEquals(false, codexVisual.openCodeInstalling)
+
+        val standaloneAlpine = resolveEngineInstallVisual(
+            activeInstallEngine = null,
+            isAlpineBusy = true,
+            isCheckingAgya = false,
+            isDownloadingAgya = false,
+            isOpenCodeBusy = false,
+            isCodexBusy = false,
+        )
+        assertEquals(false, standaloneAlpine.anyInstalling)
+    }
 }

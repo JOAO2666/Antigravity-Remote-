@@ -3,7 +3,7 @@
 **Converse com um agente de programação, revise mudanças e use o terminal no Android.** O AGY executa o Antigravity CLI, o OpenCode ou o Codex no próprio aparelho. Para trabalhar em um projeto do computador, conecte o celular ao `agy-connector` por uma sessão P2P criptografada.
 
 ![Android 12 ou superior](https://img.shields.io/badge/Android-12%2B%20%C2%B7%20ARM64-15803D?style=flat-square)
-![Versão Android](https://img.shields.io/badge/Android-v1.3.12%20%C2%B7%2019-15803D?style=flat-square)
+![Versão Android](https://img.shields.io/badge/Android-v1.3.13%20%C2%B7%2020-15803D?style=flat-square)
 ![Tecnologias](https://img.shields.io/badge/Kotlin-Compose%20%C2%B7%20Rust-163829?style=flat-square)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-AGPL--3.0-163829?style=flat-square)
 
@@ -15,6 +15,15 @@
 | No computador | Inicie o [conector](#pareamento-com-o-computador), gere o código de pareamento e confirme a conexão. Escolha a pasta do projeto no menu lateral. |
 
 O modo local dispensa um computador ligado. Downloads, login e chamadas a modelos hospedados por terceiros ainda dependem de internet. O provedor escolhido define os custos, os limites de uso e as variantes de cada modelo.
+
+## O que mudou no Android 1.3.13
+
+- **Gmail OAuth com diagnóstico imediato:** validação tipada de JSON Desktop vs Web no diálogo de login do Gmail (com checklist de configuração no Google Cloud Console), detecção antecipada de erros fatais (`403 restricted_client`, `Unregistered scope(s)`, `invalid_client`, `redirect_uri_mismatch`, `access_denied` e API desativada) sem travar em loop.
+- **Bolha verde Liquid Glass refinada:** mensagens enviadas pelo usuário no chat principal, no **Dots**, no renderer legado e na prévia de configuração agora usam gradiente esmeralda translúcido, borda especular sutil e contraste calibrado nos temas claro e escuro.
+- **Empilhamento automático de perguntas (fila FIFO):** envie novas mensagens mesmo enquanto o agente responde, tanto no chat principal quanto no **Dots**. Os itens empilhados exibem numeração, remoção individual, **Limpar** e disparo automático na sequência.
+- **Dots em Liquid Glass, nova copy e identidade Ultron:** eliminação da borda preta no composer inferior, fundo aurora luminoso em repouso (animando apenas durante o raciocínio), botões iniciais translúcidos, descrição natural sem nomes de arquivos crus, cabeçalho sem cortes e identidade padrão **Ultron** com avatar circular sem alterar a conta Google/Antigravity.
+- **Instalação isolada do OpenCode:** o progresso de preparação do Micro Linux e download agora aparece exclusivamente no cartão do motor selecionado (`activeInstallEngine`), evitando exibir progresso simultâneo no cartão do Antigravity.
+- **Geração de imagem ponta a ponta:** suporte a `MdKind.Image` no chat principal e no **Dots** (`![alt](src)`, `data:image/...;base64,...`, linhas `Generated image is saved at:` e caminhos locais seguros), decodificação com correção EXIF, zoom em tela cheia, **Salvar** em `Pictures/AGY` e **Compartilhar** via `FileProvider` (também aplicado ao `ImageCard` legado).
 
 ## O que mudou no Android 1.3.12
 

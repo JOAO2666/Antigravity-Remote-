@@ -75,6 +75,7 @@ enum class DotVoicePreset(
 data class DotProfile(
     val customName: String? = null,
     val customAvatarPath: String? = null,
+    val defaultSeeded: Boolean = false,
     val voiceId: String = DotVoicePreset.NATURAL.id,
     val ttsVoiceName: String? = null,
     val emailAddress: String? = null,
@@ -93,6 +94,7 @@ data class DotProfile(
     fun toJson(): JSONObject = JSONObject().apply {
         if (!customName.isNullOrBlank()) put("customName", customName)
         if (!customAvatarPath.isNullOrBlank()) put("customAvatarPath", customAvatarPath)
+        put("defaultSeeded", defaultSeeded)
         put("voiceId", voiceId)
         if (!ttsVoiceName.isNullOrBlank()) put("ttsVoiceName", ttsVoiceName)
         if (!emailAddress.isNullOrBlank()) put("emailAddress", emailAddress)
@@ -112,6 +114,8 @@ data class DotProfile(
     }
 
     companion object {
+        const val DEFAULT_DOT_NAME = "Ultron"
+
         private const val LEGACY_SOUL_PT =
             "Você é meu Dot pessoal contínuo dentro do AGY. Seja direto, proativo, cuidadoso com ações destrutivas e lembre-se do contexto das nossas conversas e objetivos de segundo plano."
         private const val LEGACY_SOUL_EN =
@@ -203,6 +207,7 @@ data class DotProfile(
             return DotProfile(
                 customName = o.optString("customName").trim().ifBlank { null },
                 customAvatarPath = o.optString("customAvatarPath").trim().ifBlank { null },
+                defaultSeeded = o.optBoolean("defaultSeeded", false),
                 voiceId = DotVoicePreset.fromId(o.optString("voiceId")).id,
                 ttsVoiceName = o.optString("ttsVoiceName").trim().ifBlank { null },
                 emailAddress = o.optString("emailAddress").trim().ifBlank { null },

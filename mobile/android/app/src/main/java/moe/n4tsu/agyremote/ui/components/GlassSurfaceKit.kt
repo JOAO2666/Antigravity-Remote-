@@ -3,6 +3,7 @@ package moe.n4tsu.agyremote.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -202,7 +203,7 @@ fun GlassHeaderAction(
     }
 }
 
-/** Capsule button with Liquid squish feedback matching AGY's visual language. */
+/** Capsule button with true Liquid Glass refraction and squish feedback matching AGY's visual language. */
 @Composable
 fun GlassPillButton(
     text: String,
@@ -214,28 +215,58 @@ fun GlassPillButton(
     tint: Color = Color.Unspecified,
 ) {
     val c = LocalAppColors.current
-    val bg = when {
-        !enabled -> c.onSurface.copy(alpha = 0.08f)
-        filled && tint != Color.Unspecified -> tint
-        filled -> c.accentFill
-        else -> c.onSurface.copy(alpha = if (c.isDark) 0.12f else 0.07f)
-    }
+    val hasLiveBackdrop = LocalGlassBackdrop.current != null
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val fg = when {
         !enabled -> c.onSurfaceMuted
         filled && tint != Color.Unspecified -> Color.White
         filled -> c.onAccentFill
         else -> c.onSurface
     }
-    val borderColor = if (filled || !enabled) Color.Transparent else glassBorderColor()
+    val surfaceMod = when {
+        !enabled -> Modifier
+            .clip(CircleShape)
+            .background(c.onSurface.copy(alpha = 0.08f), CircleShape)
+        filled -> Modifier
+            .clip(CircleShape)
+            .background(if (tint != Color.Unspecified) tint else c.accentFill, CircleShape)
+        hasLiveBackdrop -> Modifier
+            .glass(CircleShape, interaction = interaction)
+        else -> Modifier
+            .clip(CircleShape)
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    if (c.isDark) {
+                        listOf(Color.White.copy(alpha = 0.14f), Color(0xFF1B2428).copy(alpha = 0.42f))
+                    } else {
+                        listOf(Color.White.copy(alpha = 0.80f), Color(0xFFEFF6F4).copy(alpha = 0.62f))
+                    },
+                ),
+                CircleShape,
+            )
+            .border(
+                0.85.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    if (c.isDark) {
+                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f))
+                    } else {
+                        listOf(Color.White.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.09f))
+                    },
+                ),
+                CircleShape,
+            )
+    }
     Row(
         modifier = modifier
             .heightIn(min = 38.dp)
             .liquidSquish(enabled)
-            .clip(CircleShape)
-            .background(bg, CircleShape)
-            .border(0.75.dp, borderColor, CircleShape)
-            .then(if (enabled) Modifier.plainClickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .then(surfaceMod)
+            .then(
+                if (enabled) {
+                    Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+                } else Modifier,
+            )
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
